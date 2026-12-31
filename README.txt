@@ -5,6 +5,7 @@ Stop:   close the Terminal window that opened with it.
 
 Keys
   Left / Right   previous / next
+  F              full screen on or off
   I              show or hide details (camera, date, location, album)
   Space          slideshow, or play / pause a video
   Click          zoom in; click again to zoom out; drag to move around
