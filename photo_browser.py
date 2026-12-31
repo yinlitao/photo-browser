@@ -6,17 +6,18 @@ computer (127.0.0.1). Needs Python 3.8+ and nothing else; on a Mac it uses the
 built-in tools sips, qlmanage and mdls for HEIC, video thumbnails and metadata.
 Folders to show are kept in config.json, which the Settings screen writes.
 """
-import csv, datetime, hashlib, json, mimetypes, os, re, shutil, struct, subprocess, sys
-import tempfile, threading, time, webbrowser, zipfile
+import csv, datetime, getpass, hashlib, json, mimetypes, os, re, shutil, struct, subprocess, sys
+import tempfile, threading, time, uuid, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
 UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
 CONFIG = os.path.join(HERE, "config.json")
+ME = os.path.join(HERE, "me.json")
 PENDING = os.path.join(HERE, "update-pending")
 BAD = os.path.join(HERE, "update-skipped")
 PREVIOUS = os.path.join(HERE, "previous")
@@ -51,7 +52,10 @@ def read_config():
         return []
 
 
-def write_config(folders):
+def write_config(folders, comments=""):
+    comments = str(comments or "").strip()
+    if comments and not os.path.isdir(os.path.expanduser(comments)):
+        raise ValueError("Folder not found: " + comments)
     clean, names = [], set()
     for r in folders:
         path = str(r["path"]).strip()
@@ -65,7 +69,7 @@ def write_config(folders):
         clean.append({"name": name, "path": path, "share": bool(r.get("share"))})
     tmp = CONFIG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"folders": clean}, f, indent=2, ensure_ascii=False)
+        json.dump({"folders": clean, "comments": comments}, f, indent=2, ensure_ascii=False)
     os.replace(tmp, CONFIG)
 
 
@@ -169,8 +173,12 @@ def load():
                         day = datetime.date.fromtimestamp(t).isoformat()
                     except OSError:
                         day = "0000-00-00"
+                try:
+                    size = os.path.getsize(os.path.join(d, name))
+                except OSError:
+                    size = 0
                 items.append([ri, rel, day, 1 if ext in VIDEO else 0,
-                              details.get((ri, rel), {}).get("title", "")])
+                              details.get((ri, rel), {}).get("title", ""), size])
     items.sort(key=lambda x: (x[2], x[1]))
     start_packing()
 
@@ -424,6 +432,164 @@ def pack_one(gen, root, name, ids, snapshot):
     return True
 
 
+# ---------- ratings and comments ----------
+# Everyone writes only their own file in a shared folder, so two people can never
+# overwrite each other. This program reads all the files and combines them.
+class Talk:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.files, self.rev, self.view = {}, 0, {"ratings": {}, "comments": {}}
+
+    def folder(self):
+        try:
+            with open(CONFIG, encoding="utf-8") as f:
+                p = json.load(f).get("comments") or ""
+        except (OSError, ValueError, AttributeError):
+            p = ""
+        p = os.path.expanduser(p or ICLOUD + "Photo Comments")
+        return p if os.path.isdir(p) else None
+
+    def me(self):
+        try:
+            with open(ME, encoding="utf-8") as f:
+                m = json.load(f)
+            return {"id": re.sub(r"\W", "", str(m["id"]))[:40], "name": str(m["name"])[:40]}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def set_name(self, name):
+        name = " ".join(str(name).split())[:40]
+        m = self.me()
+        if not name or (m and m["name"] == name):
+            return
+        m = {"id": m["id"] if m else uuid.uuid4().hex, "name": name}
+        with open(ME + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False)
+        os.replace(ME + ".tmp", ME)
+        with self.lock:
+            d = self.folder()
+            if d and os.path.exists(os.path.join(d, m["id"] + ".json")):
+                self.change(lambda mine: None)
+
+    @staticmethod
+    def parse(raw):
+        """Other people's files are only data: keep what has the right shape."""
+        d = json.loads(raw.decode("utf-8"))
+        out = {"name": str(d["name"])[:40], "ratings": {}, "comments": []}
+        for k, v in dict(d.get("ratings") or {}).items():
+            if isinstance(v, list) and len(v) == 2 and v[0] in (0, 1, 2, 3, 4, 5):
+                out["ratings"][str(k)] = [int(v[0]), str(v[1])[:30]]
+        for c in list(d.get("comments") or []):
+            if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ("id", "photo", "text", "at")):
+                out["comments"].append({"id": c["id"][:40], "photo": c["photo"], "text": c["text"][:2000], "at": c["at"][:30]})
+        return out
+
+    def refresh(self):
+        d = self.folder()
+        found, changed = {}, False
+        try:
+            names = [n for n in os.listdir(d) if n.endswith(".json") and not n.startswith(".")] if d else []
+        except OSError:
+            names = []
+        for n in names:
+            p = os.path.join(d, n)
+            old = self.files.get(p)
+            try:
+                st = os.stat(p)
+                sig = (st.st_size, st.st_mtime)
+                if old and old[0] == sig:
+                    found[p] = old
+                elif st.st_size < 50000000:
+                    with open(p, "rb") as f:
+                        found[p] = (sig, self.parse(f.read()))
+                    changed = True
+            except (OSError, ValueError, KeyError, TypeError):
+                if old:
+                    found[p] = old  # still arriving from iCloud: keep the last good copy
+        with self.lock:
+            if changed or set(found) != set(self.files):
+                self.files = found
+                self.combine()
+
+    def combine(self):
+        ratings, comments, seen = {}, {}, set()
+        mine = self.me()
+        for p, (_, d) in sorted(self.files.items()):
+            own = bool(mine) and os.path.basename(p) == mine["id"] + ".json"
+            for k, (n, at) in d["ratings"].items():
+                who = ratings.setdefault(k, {})
+                key = d["name"].lower()  # the same person on two Macs counts once
+                if key not in who or who[key][2] < at:
+                    who[key] = [d["name"], n, at]
+            for c in d["comments"]:
+                if c["id"] not in seen:
+                    seen.add(c["id"])
+                    comments.setdefault(c["photo"], []).append(
+                        {"id": c["id"], "name": d["name"], "text": c["text"], "at": c["at"], "mine": own})
+        for v in comments.values():
+            v.sort(key=lambda c: c["at"])
+        rated = {k: [x[:2] for x in v.values() if x[1]] for k, v in ratings.items()}
+        self.view = {"ratings": {k: v for k, v in rated.items() if v}, "comments": comments}
+        self.rev += 1
+
+    def change(self, edit):
+        """Change this person's own file, and nobody else's."""
+        d, m = self.folder(), self.me()
+        if not d:
+            raise ValueError("The Photo Comments folder isn't set up yet. Open Settings.")
+        if not m:
+            raise ValueError("Type your name in Settings first.")
+        with self.lock:
+            p = os.path.join(d, m["id"] + ".json")
+            mine = {"name": m["name"], "ratings": {}, "comments": []}
+            if os.path.exists(p):
+                try:
+                    with open(p, "rb") as f:
+                        mine = self.parse(f.read())
+                except (ValueError, KeyError, TypeError):
+                    raise ValueError("Your ratings file could not be read, so nothing was changed.")
+            mine["name"] = m["name"]
+            edit(mine)
+            tmp = os.path.join(d, "." + m["id"] + ".tmp")
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(mine, f, ensure_ascii=False)
+                os.replace(tmp, p)
+            except OSError:
+                raise ValueError("Couldn't save. Ask the folder's owner to give you \"Can make changes\" on Photo Comments.")
+            st = os.stat(p)
+            self.files[p] = ((st.st_size, st.st_mtime), mine)
+            self.combine()
+
+    def watch(self):
+        while True:
+            try:
+                self.refresh()
+            except Exception as e:
+                print("Could not read ratings and comments:", e)
+            time.sleep(10)
+
+
+talk = Talk()
+
+
+def photo_key(i):
+    """Names a photo the same way on every Mac: its file name and size."""
+    return "%s|%d" % (os.path.basename(items[i][1]).lower(), items[i][5])
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def full_name():
+    if sys.platform == "darwin":
+        n = run(["id", "-F"], 5).stdout.decode("utf-8", "replace").strip()
+        if n:
+            return n
+    return getpass.getuser()
+
+
 # ---------- metadata ----------
 TAGS = {0x10F: "make", 0x110: "model", 0x132: "modified", 0x131: "software", 0x112: "orientation",
         0x829A: "exposure", 0x829D: "fnumber", 0x8827: "iso", 0x9003: "taken", 0x920A: "focal",
@@ -648,8 +814,17 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/items":
                 return self.reply(200, {"roots": [{"name": r["name"], "ok": r["ok"]} for r in roots],
                                         "items": items, "version": VERSION})
+            if u.path == "/talk":
+                q = parse_qs(u.query)
+                if q.get("rev", [""])[0] == str(talk.rev):
+                    return self.reply(200, {"same": True})
+                m = talk.me()
+                with talk.lock:
+                    return self.reply(200, dict(talk.view, rev=talk.rev, on=bool(talk.folder()), me=m["name"] if m else ""))
             if u.path == "/settings":
-                return self.reply(200, {"folders": read_config(), "suggest": suggestions(), "version": VERSION,
+                m = talk.me()
+                return self.reply(200, {"me": m["name"] if m else "", "guess": "" if m else full_name(),
+                                        "comments": talk.folder() or "", "folders": read_config(), "suggest": suggestions(), "version": VERSION,
                                         "picker": sys.platform == "darwin",
                                         "progress": {roots[k]["path"]: v for k, v in list(progress.items()) if k < len(roots)}})
             # The file name travels with the number, so a stale page can't show the wrong picture.
@@ -709,10 +884,43 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 < n < 100000:
                     raise ValueError("Nothing to save")
-                write_config(json.loads(self.rfile.read(n).decode("utf-8"))["folders"])
+                d = json.loads(self.rfile.read(n).decode("utf-8"))
+                write_config(d["folders"], d.get("comments"))
+                talk.set_name(d.get("me") or "")
+                talk.refresh()
+                with talk.lock:
+                    talk.combine()
                 load()
                 return self.reply(200, {"ok": True})
             except (ValueError, KeyError, TypeError, OSError) as e:
+                return self.reply(400, {"error": str(e)})
+        elif u.path in ("/rate", "/comment", "/uncomment"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n < 20000:
+                    raise ValueError("That comment is too long.")
+                d = json.loads(self.rfile.read(n).decode("utf-8"))
+                if u.path == "/uncomment":
+                    gone = str(d["id"])
+                    talk.change(lambda m: m.update(comments=[c for c in m["comments"] if c["id"] != gone]))
+                    return self.reply(200, {"ok": True})
+                i = int(d["i"])
+                if not 0 <= i < len(items) or d["f"] != items[i][1]:
+                    raise ValueError("That photo has moved. Reload the page.")
+                key = photo_key(i)
+                if u.path == "/rate":
+                    stars = d["stars"]
+                    if type(stars) is not int or not 0 <= stars <= 5:
+                        raise ValueError("A rating is 0 to 5.")
+                    talk.change(lambda m: m["ratings"].__setitem__(key, [stars, now()]))
+                else:
+                    text = str(d["text"]).strip()
+                    if not text or len(text) > 2000:
+                        raise ValueError("A comment can be up to 2,000 characters.")
+                    talk.change(lambda m: m["comments"].append(
+                        {"id": uuid.uuid4().hex, "photo": key, "text": text, "at": now()}))
+                return self.reply(200, {"ok": True})
+            except (ValueError, KeyError, TypeError) as e:
                 return self.reply(400, {"error": str(e)})
         elif u.path == "/check":
             try:
@@ -770,6 +978,7 @@ def main():
     print("Keep this window open while you browse. Close it to stop.")
     if os.path.exists(PENDING):
         os.remove(PENDING)
+    threading.Thread(target=talk.watch, daemon=True).start()
     if show:
         threading.Timer(0.5, webbrowser.open, [url]).start()
     try:

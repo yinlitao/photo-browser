@@ -5,3 +5,4 @@ python/
 update-*
 __pycache__/
 .DS_Store
+me.json

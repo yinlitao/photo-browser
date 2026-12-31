@@ -22,6 +22,10 @@ The current version is in [version.json](version.json).
 
 If you own a folder that you share through iCloud, tick **I share this folder** in **Settings**. The app keeps small pictures in a hidden folder inside it, so the people you share with can look through everything without downloading the full photos. A full photo downloads only when it is opened.
 
+## Ratings and comments
+
+The owner makes one folder in iCloud Drive called `Photo Comments` and shares it with **Can make changes**. Everyone accepts the invitation, then types their name in **Settings**. Ratings are 1 to 5 stars; 0 means not rated. Each person's ratings and comments are kept in their own small file in that folder. The photos are never changed.
+
 ## Remove
 
 Delete `Photo Browser.command` from your Desktop and the folder `~/Library/Application Support/Photo Browser`. Your photos are not affected.

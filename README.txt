@@ -6,6 +6,7 @@ Stop:   close the Terminal window that opened with it.
 Keys
   Left / Right   previous / next
   F              full screen on or off
+  0 to 5         your star rating (0 removes it)
   I              show or hide details (camera, date, location, album)
   Space          slideshow, or play / pause a video
   Click          zoom in; click again to zoom out; drag to move around
@@ -16,6 +17,10 @@ Restart Photo Browser after you add new photos to a folder.
 
 Updates: new versions install by themselves when you start Photo Browser.
 Your version number is at the bottom left.
+
+Ratings and comments: the owner makes one iCloud Drive folder called "Photo
+Comments" and shares it with "Can make changes". Everyone accepts it, then types
+their name in Settings. Each person has their own file there.
 
 Sharing: if you share a folder with family through iCloud, tick "I share this
 folder" in Settings. Only the owner does this. The app then keeps small pictures

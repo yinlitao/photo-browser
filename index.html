@@ -41,7 +41,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 #side span{color:var(--soft);font-weight:400;font-variant-numeric:tabular-nums}
 #bar{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
 #count{margin-right:auto;font-weight:600;font-variant-numeric:tabular-nums}
-#q,#kind{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+#q,#kind,#rate{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 #q{width:210px}
 #bar label{display:flex;align-items:center;gap:8px;color:var(--soft)}
 #grid{overflow:auto;position:relative;outline-offset:-3px}
@@ -52,6 +52,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 .t:hover{background:var(--tile)}
 .t img{width:100%;height:100%;object-fit:cover;display:block}
 .t:hover img{filter:brightness(1.07)}
+.t u{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;text-decoration:none;font-size:12px;border-radius:4px;padding:1px 7px}
 .t.cur{outline:3px solid var(--accent);outline-offset:1px}
 .t i{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-style:normal;font-size:12px;border-radius:4px;padding:1px 7px}
 .t b{position:absolute;inset:0;display:grid;place-items:center;padding:8px;font-weight:400;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
@@ -84,6 +85,21 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 #view.full.idle #stage>img{cursor:none}
 #view.full.idle #top,#view.full.idle .nav{opacity:0}
 @media(prefers-reduced-motion:reduce){#view.full #top,#view.full .nav{transition:none}}
+#stars{display:flex;margin-right:6px}
+#stars button{padding:4px 3px;font-size:19px;line-height:1;color:#777}
+#stars button.on{color:#ffc94d}
+#toast{position:absolute;left:50%;bottom:96px;translate:-50% 0;z-index:9;max-width:80vw;background:#fff;color:#111;border-radius:8px;padding:9px 16px}
+#talk h3{font-size:14px;margin:16px 0 6px}
+#talk ul{list-style:none;margin:0;padding:0}
+#talk li{margin:0 0 12px;overflow-wrap:anywhere}
+#talk li p{margin:1px 0 0;white-space:pre-wrap}
+#talk small{color:#a9a9a9;font-size:12px;margin-left:6px}
+#talk li button{padding:0 4px;font-size:12px;color:#a9a9a9}
+#talk .s{color:#ffc94d;letter-spacing:1px}
+#talk .none{color:#a9a9a9;margin:0 0 10px}
+#talk textarea{width:100%;min-height:64px;resize:vertical;background:#1b1b1b;color:#eee;border:1px solid #444;border-radius:6px;padding:7px 9px;font:inherit}
+#talk form button{background:#33415c;margin-top:6px}
+#det{border-top:1px solid #2b2b2b;margin-top:18px}
 #strip{grid-column:1/3;display:flex;gap:4px;justify-content:center;padding:6px;overflow:hidden}
 #strip button{flex:0 0 64px;height:64px;padding:0;overflow:hidden;opacity:.55;border-radius:3px;background:#262626}
 #strip button.on{opacity:1;outline:2px solid #fff}
@@ -96,6 +112,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
   <div id="count" role="status">Loading…</div>
   <input id="q" type="search" placeholder="Search name, title or date" aria-label="Search">
   <select id="kind" aria-label="Show"><option value="">Photos and videos</option><option value="0">Photos only</option><option value="1">Videos only</option></select>
+  <select id="rate" aria-label="Rating"><option value="">Any rating</option><option value="1">Rated</option><option value="3">3 stars and up</option><option value="4">4 stars and up</option><option value="5">5 stars</option><option value="c">With comments</option></select>
   <button id="order">Newest first</button>
   <label>Size <input id="size" type="range" min="90" max="320" step="10"></label>
 </header>
@@ -104,16 +121,19 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 <dialog id="set" aria-labelledby="seth"><h1 id="seth">Your photo folders</h1>
   <p>Photo Browser never changes your photos.</p>
   <div id="fl"></div><div id="adds"></div><p id="serr" class="err" role="alert"></p>
+  <h2>Ratings and comments</h2><p>Saved in a small shared folder called Photo Comments, never in your photos.</p>
+  <div class="f"><label for="me">Your name</label><input id="me" maxlength="40" autocomplete="off"><span></span></div>
+  <div class="f"><label for="cf">Shared folder</label><input id="cf" spellcheck="false" placeholder="Not found on this Mac yet"><button class="b" id="cc">Choose…</button></div>
   <h2>Version</h2><p id="vtext"></p><button class="b" id="chk">Check for updates</button>
   <div class="end"><button id="scan">Cancel</button><button class="go" id="ssave">Save</button></div>
 </dialog>
 <section id="view" role="dialog" aria-modal="true" aria-label="Photo" hidden>
   <div id="top">
     <button id="close">‹ All photos</button><div id="cap"></div>
-    <button id="fs">Full screen</button><button id="play">Slideshow</button><button id="reveal">Show in Finder</button><button id="ib" aria-pressed="false">Info</button>
+    <div id="stars" role="group" aria-label="Your rating"></div><button id="cb">Comments</button><button id="share">Share</button><button id="fs">Full screen</button><button id="play">Slideshow</button><button id="reveal">Show in Finder</button><button id="ib" aria-pressed="false">Info</button>
   </div>
   <div id="stage"><button class="nav" id="prev" aria-label="Previous">‹</button><button class="nav" id="next" aria-label="Next">›</button></div>
-  <aside id="info" hidden></aside>
+  <aside id="info" hidden><section id="talk"></section><div id="det"></div></aside><div id="toast" role="status" hidden></div>
   <div id="strip"></div>
 </section>
 <script>
@@ -159,9 +179,9 @@ function side(){
 }
 function pick(r,d,y){root=r;dir=d;year=y;side();filter()}
 function filter(){
-  const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean),k=$('kind').value
+  const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean),k=$('kind').value,rt=$('rate').value
   list=[]
-  all.forEach((x,i)=>{if(inside(x,root,dir)&&(!year||x[2].startsWith(year))&&(k===''||x[3]===+k)){
+  all.forEach((x,i)=>{if(inside(x,root,dir)&&(!year||x[2].startsWith(year))&&(k===''||x[3]===+k)&&(!rt||(rt==='c'?notes(i).length:avg(i)>=+rt))){
     if(words.length){const t=(x[1]+' '+x[4]+' '+x[2]+' '+month(x[2])).toLowerCase();if(!words.every(w=>t.includes(w)))return}
     list.push(i)}})
   if(newest)list.reverse()
@@ -200,6 +220,13 @@ function small(i,quiet){
     else say(s==='cloud'?'In iCloud. Click to open.':all[i][1].split('/').pop())}
   return im
 }
+/* Ratings and comments. A photo is known by its file name and size, the same on every Mac. */
+let talk={on:false,me:'',ratings:{},comments:{},rev:-1}
+const key=i=>all[i][1].split('/').pop().toLowerCase()+'|'+all[i][5]
+const rates=i=>talk.ratings[key(i)]||[],notes=i=>talk.comments[key(i)]||[]
+const avg=i=>{const r=rates(i);return r.length?r.reduce((a,x)=>a+x[1],0)/r.length:0}
+const myRate=i=>(rates(i).find(x=>x[0].toLowerCase()===talk.me.toLowerCase())||[0,0])[1]
+const badge=i=>{const a=avg(i),n=notes(i).length;return[a?'★ '+(Math.round(a*10)/10):'',n?`${n} comment${n===1?'':'s'}`:''].filter(Boolean).join('  ')}
 const live=new Map()
 function draw(){
   const g=$('grid'),lo=g.scrollTop-500,hi=g.scrollTop+g.clientHeight+700
@@ -213,7 +240,7 @@ function draw(){
       const x=all[list[p]],t=el('button',{className:'t'+(p===cur?' cur':''),onclick:()=>open_(p)});t.dataset.p=p
       t.setAttribute('aria-label',(x[3]?'Video, ':'Photo, ')+day(x[2])+(x[4].trim()?', '+x[4]:''))
       t.style.cssText=`left:${PAD+(p-R.s)*(tile+GAP)}px;top:${R.y}px;width:${tile}px;height:${tile}px`
-      t.append(small(list[p]));if(x[3])t.append(el('i',{textContent:'▶ Video'}));made.push(t)
+      t.append(small(list[p]));const bd=badge(list[p]);if(bd)t.append(el('u',{textContent:bd}));if(x[3])t.append(el('i',{textContent:'▶ Video'}));made.push(t)
     }
     $('space').append(...made);live.set(r,made)
   }
@@ -240,7 +267,7 @@ function show(p){
   $('cap').replaceChildren(day(x[2])+(x[4].trim()?'  '+x[4].trim():''),el('span',{textContent:`${num(p+1)} of ${num(list.length)}`}))
   $('prev').disabled=p===0;$('next').disabled=p===list.length-1
   for(const q of [p+1,p-1,p+2])if(list[q]!==undefined&&!all[list[q]][3])new Image().src=url('full',list[q])+'&ahead=1'
-  strip();if(!$('info').hidden)details()
+  strip();stars();if(!$('info').hidden){talkBox(true);details()}
   if(timer)again()
 }
 const step=d=>show(cur+d)
@@ -250,14 +277,14 @@ function strip(){
   s.replaceChildren(...b)
 }
 async function details(){
-  const i=list[cur],box=$('info');let d
+  const i=list[cur],box=$('det');let d
   try{const r=await fetch(url('info',i));if(!r.ok)throw 0;d=await r.json()}catch{d={rows:[['Info',"Couldn't read this file."]]}}
   if(list[cur]!==i)return
   const dl=el('dl');for(const [k,v] of d.rows)dl.append(el('dt',{textContent:k}),el('dd',{textContent:v}))
   if(d.lat!=null&&d.lon!=null)dl.append(el('dt',{textContent:'Location'}),el('dd',{},`${d.lat}, ${d.lon} `,el('a',{href:`https://maps.apple.com/?ll=${d.lat},${d.lon}&q=Photo`,target:'_blank',rel:'noreferrer',textContent:'Open in Maps'})))
   box.replaceChildren(dl)
 }
-function toggleInfo(){const h=$('info').hidden=!$('info').hidden;$('ib').setAttribute('aria-pressed',!h);if(!h)details();setZoom(1,0,0)}
+function toggleInfo(){const h=$('info').hidden=!$('info').hidden;$('ib').setAttribute('aria-pressed',!h);if(!h){talkBox(true);details()}setZoom(1,0,0)}
 function setZoom(z,x,y){
   if(!media||media.tagName!=='IMG')return
   const r=$('stage').getBoundingClientRect();zoom=Math.min(8,Math.max(1,z))
@@ -269,6 +296,62 @@ function again(){clearTimeout(timer);timer=all[list[cur]][3]?-1:setTimeout(()=>c
 function stop(){clearTimeout(timer);timer=0;$('play').textContent='Slideshow'}
 function play(){if(timer)stop();else{$('play').textContent='Stop slideshow';again()}}
 
+let hush=0
+function toast(t){clearTimeout(hush);$('toast').textContent=t;$('toast').hidden=false;hush=setTimeout(()=>$('toast').hidden=true,4500)}
+function ready(){
+  if(talk.on&&talk.me)return true
+  if(isFull())full()
+  settings(talk.on?'Type your name to rate and comment.':'To rate and comment, choose the shared Photo Comments folder.');return false
+}
+function stars(){
+  const i=list[cur],n=talk.me?myRate(i):0
+  $('stars').replaceChildren(...[1,2,3,4,5].map(k=>{const b=el('button',{className:k<=n?'on':'',textContent:'★',title:`${k} star${k===1?'':'s'}`,onclick:()=>rate(k===n?0:k)});b.setAttribute('aria-label',`${k} star${k===1?'':'s'}`);b.setAttribute('aria-pressed',k===n);return b}))
+  const c=notes(i).length;$('cb').textContent=c?`Comments (${c})`:'Comments'
+}
+async function rate(n){
+  if(!ready())return
+  const i=list[cur],r=await post('/rate',{i,f:all[i][1],stars:n}).catch(()=>({error:'Photo Browser has stopped. Open it again.'}))
+  if(r.error)return toast(r.error)
+  await getTalk();toast(n?`You rated this ${n} of 5`:'Rating removed')
+}
+const when=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
+function talkBox(fresh){
+  const box=$('talk'),i=list[cur],r=rates(i),c=notes(i)
+  if(!talk.on)return box.replaceChildren(el('h3',{textContent:'Ratings and comments'}),el('p',{className:'none',textContent:'Not set up on this Mac yet.'}),el('button',{textContent:'Set up',onclick:ready}))
+  const old=box.querySelector('textarea'),draft=!fresh&&old?old.value:'',typing=!fresh&&old===document.activeElement
+  const who=el('ul');for(const [n,s] of r)who.append(el('li',{},n+' ',el('span',{className:'s',textContent:'★'.repeat(s)+'☆'.repeat(5-s)})))
+  const said=el('ul');for(const x of c){const li=el('li',{},el('b',{textContent:x.name}),el('small',{textContent:when(x.at)}),el('p',{textContent:x.text}))
+    if(x.mine)li.querySelector('small').after(el('button',{textContent:'Delete',onclick:async()=>{if(!confirm('Delete your comment?'))return;const a=await post('/uncomment',{id:x.id});a.error?toast(a.error):getTalk()}}));said.append(li)}
+  const ta=el('textarea',{value:draft,maxLength:2000,placeholder:'Write a comment'});ta.setAttribute('aria-label','Write a comment')
+  const f=el('form',{onsubmit:async e=>{e.preventDefault();const text=ta.value.trim();if(!text||!ready())return
+    const a=await post('/comment',{i,f:all[i][1],text}).catch(()=>({error:'Photo Browser has stopped. Your comment was not saved.'}))
+    if(a.error)return toast(a.error);if(list[cur]===i)ta.value='';getTalk()}},ta,el('button',{textContent:'Post comment'}))
+  box.replaceChildren(el('h3',{textContent:'Ratings'}),r.length?who:el('p',{className:'none',textContent:'Nobody has rated this yet.'}),el('h3',{textContent:'Comments'}),c.length?said:el('p',{className:'none',textContent:'No comments yet.'}),f)
+  if(typing)ta.focus()
+}
+async function getTalk(){
+  let d;try{d=await fetch('/talk?rev='+talk.rev).then(r=>r.json())}catch{return}
+  if(d.same)return
+  talk=d
+  for(const m of live.values())for(const e of m)if(e.dataset.p){const b=badge(list[+e.dataset.p]);e.querySelector('u')?.remove();if(b)e.append(el('u',{textContent:b}))}
+  if(!$('view').hidden){stars();if(!$('info').hidden)talkBox()}
+}
+setInterval(()=>{if(!document.hidden)getTalk()},10000)
+/* Share uses the Mac's own share menu. */
+async function share(){
+  const i=list[cur],x=all[i],name=x[1].split('/').pop()
+  const finder=t=>{toast(t);$('reveal').click()}
+  if(!navigator.canShare||x[3]&&x[5]>2e8)return finder('Opening Finder. Right-click the file and choose Share.')
+  $('share').disabled=true
+  try{
+    const b=await fetch(url('full',i)).then(r=>{if(!r.ok)throw 0;return r.blob()})
+    const f=new File([b],b.type==='image/jpeg'?name.replace(/\.[^.]+$/,'.jpg'):name,{type:b.type})
+    if(!navigator.canShare({files:[f]}))return finder('Opening Finder. Right-click the file and choose Share.')
+    await navigator.share({files:[f]})
+  }catch(e){if(e?.name==='NotAllowedError')toast('The photo is ready. Click Share again.');else if(e?.name!=='AbortError')toast("Couldn't share this one. Try Show in Finder.")}
+  finally{$('share').disabled=false}
+}
+$('share').onclick=share;$('cb').onclick=()=>{if($('info').hidden)toggleInfo();$('talk').querySelector('textarea')?.focus()}
 /* Full screen: the picture fills the display, and the controls hide until the mouse moves. */
 let idle=0
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement)
@@ -293,6 +376,7 @@ $('reveal').onclick=()=>fetch(url('reveal',list[cur]),{method:'POST',headers:{'X
 addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||$('set').open)return
   const k=e.key,onBtn=e.target.tagName==='BUTTON'
+  if(e.target.tagName==='TEXTAREA'){if(k==='Escape'){e.preventDefault();$('close').focus({preventScroll:true})}return}
   if($('view').hidden){
     if(['INPUT','SELECT'].includes(e.target.tagName)||!list.length)return
     const d={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[k]
@@ -300,15 +384,16 @@ addEventListener('keydown',e=>{
     return
   }
   if(k==='ArrowRight'||k==='ArrowLeft'){e.preventDefault();step(k==='ArrowRight'?1:-1)}
+  else if(/^[0-5]$/.test(k))rate(+k)
   else if(k==='f'||k==='F')full()
   else if(k==='Escape'){if(isFull())full();else zoom>1?setZoom(1,0,0):close_()}
   else if(k==='i'||k==='I')toggleInfo()
   else if(k==='Home')show(0);else if(k==='End')show(list.length-1)
   else if(k===' '&&(!onBtn||e.target===$('close'))){e.preventDefault();if(media?.tagName==='VIDEO')media.paused?media.play():media.pause();else play()}
-  else if(k==='Tab'){awake();const f=[...$('view').querySelectorAll('button:not(:disabled):not([tabindex]),video,a')],a=f.indexOf(document.activeElement);if(a<0||(e.shiftKey?a===0:a===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}
+  else if(k==='Tab'){awake();const f=[...$('view').querySelectorAll('button:not(:disabled):not([tabindex]),video,a,textarea')],a=f.indexOf(document.activeElement);if(a<0||(e.shiftKey?a===0:a===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}
 },true)
 $('size').value=saved('size','160')
-let wait=0;$('q').oninput=()=>{clearTimeout(wait);wait=setTimeout(filter,150)};$('kind').onchange=filter
+let wait=0;$('q').oninput=()=>{clearTimeout(wait);wait=setTimeout(filter,150)};$('kind').onchange=$('rate').onchange=filter
 $('order').onclick=()=>{newest=!newest;save('newest',newest?1:0);filter()}
 function relay(){const g=$('grid'),r=rows.find(r=>!r.head&&r.y+r.h>g.scrollTop),p=r?r.s:0;layout();const n=rows[rowOf(p)];if(n&&p)g.scrollTop=n.y-HEAD;draw()}
 $('size').oninput=()=>{save('size',$('size').value);relay()}
@@ -332,12 +417,12 @@ function setRows(){
       if(!conf.picker)return add({name:'',path:''})
       const r=await post('/choose');if(r.path)add({name:r.path.split('/').pop(),path:r.path})}}))
 }
-async function settings(){conf=await fetch('/settings').then(r=>r.json());$('serr').textContent='';$('vtext').textContent=`You have version ${conf.version}. New versions install by themselves when you start Photo Browser.`;setRows();if(!$('set').open)$('set').showModal()}
-$('setb').onclick=settings;$('scan').onclick=()=>$('set').close()
-$('ssave').onclick=async()=>{$('ssave').disabled=true;try{const r=await post('/settings',{folders:conf.folders});if(r.error)$('serr').textContent=r.error;else{$('set').close();await start()}}catch{$('serr').textContent='Photo Browser has stopped. Open it again, then save.'}$('ssave').disabled=false}
+async function settings(why){conf=await fetch('/settings').then(r=>r.json());$('serr').textContent=typeof why==='string'?why:'';$('me').value=conf.me||conf.guess;$('cf').value=conf.comments;$('cc').hidden=!conf.picker;$('vtext').textContent=`You have version ${conf.version}. New versions install by themselves when you start Photo Browser.`;setRows();if(!$('set').open)$('set').showModal()}
+$('setb').onclick=()=>settings();$('cc').onclick=async()=>{const r=await post('/choose');if(r.path)$('cf').value=r.path};$('scan').onclick=()=>$('set').close()
+$('ssave').onclick=async()=>{$('ssave').disabled=true;try{const r=await post('/settings',{folders:conf.folders,me:$('me').value,comments:$('cf').value});if(r.error)$('serr').textContent=r.error;else{$('set').close();if($('view').hidden)await start();else{talk.rev=-1;await getTalk()}}}catch{$('serr').textContent='Photo Browser has stopped. Open it again, then save.'}$('ssave').disabled=false}
 $('chk').onclick=async()=>{$('vtext').textContent='Checking…';const r=await post('/check').catch(()=>({error:'Photo Browser has stopped. Open it again.'}));$('vtext').textContent=r.error||(r.newer?`Version ${r.version} is ready. Close Photo Browser and open it again to get it. ${r.notes}`:`You have the latest version, ${conf.version}.`)}
 async function start(){
-  try{const d=await fetch('/items').then(r=>r.json());roots=d.roots;all=d.items;$('ver').textContent='Version '+d.version;root=-1;dir='';year='';buildTree();side();filter();if(!roots.length)settings()}
+  try{const d=await fetch('/items').then(r=>r.json());roots=d.roots;all=d.items;$('ver').textContent='Version '+d.version;root=-1;dir='';year='';buildTree();side();await getTalk();filter();if(!roots.length)settings()}
   catch{$('count').textContent='Photo Browser has stopped. Open it again to continue.'}
 }
 start()
