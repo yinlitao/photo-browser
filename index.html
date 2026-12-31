@@ -26,6 +26,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 #set p{margin:4px 0 10px;color:var(--soft)}
 .f{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin:8px 0}
 #set input{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+.sh{display:flex;gap:8px;align-items:baseline;color:var(--soft);font-size:13px;margin:0 0 14px}
 #set .b{border:1px solid var(--line)}
 #set .go{background:var(--accent);color:var(--bg);font-weight:600}
 #set .end{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
@@ -64,6 +65,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 #stage>img,#stage>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #stage>img{cursor:zoom-in;transform-origin:0 0;-webkit-user-drag:none;user-select:none}
 #stage>img.z{cursor:grab}
+#stage .load{position:absolute;left:50%;bottom:16px;translate:-50% 0;background:rgba(0,0,0,.7);border-radius:6px;padding:5px 12px;font-size:13px}
 #stage p{position:absolute;inset:45% 20px auto;text-align:center;color:#bbb}
 .nav{position:absolute;top:50%;translate:0 -50%;z-index:2;width:48px;height:76px;font-size:30px;line-height:1;background:rgba(0,0,0,.4);color:#fff}
 .nav:hover{background:rgba(70,70,70,.75)}
@@ -91,7 +93,7 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 <main id="grid" tabindex="-1"><div id="space"></div><p id="msg" hidden></p></main>
 
 <dialog id="set" aria-labelledby="seth"><h1 id="seth">Your photo folders</h1>
-  <p>Photo Browser only looks at these folders. It never changes your photos.</p>
+  <p>Photo Browser never changes your photos.</p>
   <div id="fl"></div><div id="adds"></div><p id="serr" class="err" role="alert"></p>
   <h2>Version</h2><p id="vtext"></p><button class="b" id="chk">Check for updates</button>
   <div class="end"><button id="scan">Cancel</button><button class="go" id="ssave">Save</button></div>
@@ -175,6 +177,20 @@ function layout(){
   }
   $('space').style.height=y+'px';live.clear();$('space').replaceChildren()
 }
+/* A small picture. If its set is still arriving from iCloud, try again shortly. */
+function small(i,quiet){
+  let tries=0
+  const im=el('img',{alt:'',decoding:'async',src:url('thumb',i)})
+  const say=t=>{if(!quiet){im.parentNode?.querySelector('b')?.remove();im.after(el('b',{textContent:t}))}}
+  im.onload=()=>{im.style.opacity='';im.parentNode?.querySelector('b')?.remove()}
+  im.onerror=async()=>{
+    if(!im.isConnected||im.src.startsWith('data:'))return
+    im.style.opacity=0;let s='';try{const r=await fetch(url('thumb',i));s=r.status===202?'wait':r.status===200?(tries++<3?'wait':''):(await r.json()).state}catch{}
+    if(!im.isConnected)return
+    if(s==='wait'){say('Loading…');setTimeout(()=>{if(im.isConnected)im.src=url('thumb',i)+'&t='+Date.now()},tries?50:1500)}
+    else say(s==='cloud'?'In iCloud. Click to open.':all[i][1].split('/').pop())}
+  return im
+}
 const live=new Map()
 function draw(){
   const g=$('grid'),lo=g.scrollTop-500,hi=g.scrollTop+g.clientHeight+700
@@ -188,8 +204,7 @@ function draw(){
       const x=all[list[p]],t=el('button',{className:'t'+(p===cur?' cur':''),onclick:()=>open_(p)});t.dataset.p=p
       t.setAttribute('aria-label',(x[3]?'Video, ':'Photo, ')+day(x[2])+(x[4].trim()?', '+x[4]:''))
       t.style.cssText=`left:${PAD+(p-R.s)*(tile+GAP)}px;top:${R.y}px;width:${tile}px;height:${tile}px`
-      const im=el('img',{alt:'',decoding:'async',src:url('thumb',list[p])});im.onerror=()=>im.replaceWith(el('b',{textContent:x[1].split('/').pop()}))
-      t.append(im);if(x[3])t.append(el('i',{textContent:'▶ Video'}));made.push(t)
+      t.append(small(list[p]));if(x[3])t.append(el('i',{textContent:'▶ Video'}));made.push(t)
     }
     $('space').append(...made);live.set(r,made)
   }
@@ -207,22 +222,22 @@ function show(p){
   if(p<0||p>=list.length)return
   cur=p;const i=list[p],x=all[i],st=$('stage')
   if(media){media.pause?.();media.removeAttribute('src');media.load?.();media.remove()}
-  st.querySelector('p')?.remove()
+  st.querySelector('p')?.remove();st.querySelector('.load')?.remove()
   const fail=()=>{if(media===m){m.remove();st.append(el('p',{textContent:x[3]?"This browser can't play this video. Use Show in Finder to open it.":"This picture can't be opened. If it's still in iCloud, check your internet connection."}))}}
   const m=x[3]?el('video',{controls:true,autoplay:true,playsInline:true}):el('img',{alt:x[4].trim()||day(x[2]),draggable:false})
-  if(!x[3]){m.style.background=`center/contain no-repeat url("${url('thumb',i)}")`;m.onload=()=>m.style.background=''}
+  if(!x[3]){m.style.background=`center/contain no-repeat url("${url('thumb',i)}")`;const wait=setTimeout(()=>{if(media===m)st.append(el('div',{className:'load',textContent:'Getting the full photo…'}))},700),end=()=>{clearTimeout(wait);if(media===m)st.querySelector('.load')?.remove()};m.onload=()=>{m.style.background='';end()};m.addEventListener('error',end)}
   else m.onended=()=>{if(timer)step(1)}
   m.onerror=fail;m.src=url('full',i);media=m;st.prepend(m);setZoom(1,0,0)
   $('cap').replaceChildren(day(x[2])+(x[4].trim()?'  '+x[4].trim():''),el('span',{textContent:`${num(p+1)} of ${num(list.length)}`}))
   $('prev').disabled=p===0;$('next').disabled=p===list.length-1
-  for(const q of [p+1,p-1,p+2])if(list[q]!==undefined&&!all[list[q]][3])new Image().src=url('full',list[q])
+  for(const q of [p+1,p-1,p+2])if(list[q]!==undefined&&!all[list[q]][3])new Image().src=url('full',list[q])+'&ahead=1'
   strip();if(!$('info').hidden)details()
   if(timer)again()
 }
 const step=d=>show(cur+d)
 function strip(){
   const n=Math.floor(innerWidth/68)-1,a=Math.max(0,Math.min(cur-(n>>1),list.length-n)),s=$('strip'),b=[]
-  for(let p=a;p<Math.min(list.length,a+n);p++){const t=el('button',{className:p===cur?'on':'',tabIndex:-1,onclick:()=>show(p)},el('img',{alt:'',src:url('thumb',list[p])}));t.setAttribute('aria-label','Go to '+(p+1));b.push(t)}
+  for(let p=a;p<Math.min(list.length,a+n);p++){const t=el('button',{className:p===cur?'on':'',tabIndex:-1,onclick:()=>show(p)},small(list[p],true));t.setAttribute('aria-label','Go to '+(p+1));b.push(t)}
   s.replaceChildren(...b)
 }
 async function details(){
@@ -289,7 +304,9 @@ function setRows(){
     const n=el('input',{value:f.name,placeholder:'Name',oninput:()=>f.name=n.value}),p=el('input',{value:f.path,placeholder:'/Users/you/Pictures/Family',oninput:()=>f.path=p.value,spellcheck:false})
     n.setAttribute('aria-label','Folder name');p.setAttribute('aria-label','Folder location')
     const x=el('button',{className:'b',textContent:'Remove',onclick:()=>{conf.folders.splice(i,1);setRows()}});x.setAttribute('aria-label','Remove '+(f.name||'folder'))
-    return el('div',{className:'f'},n,p,x)}))
+    const c=el('input',{type:'checkbox',checked:!!f.share,onchange:()=>f.share=c.checked}),g=Object.entries(conf.progress||{}).find(([k])=>k===f.path||f.path.startsWith('~')&&k.endsWith(f.path.slice(1)))
+    const l=el('label',{className:'sh'},c,'I share this folder. Keep small pictures in it, so others can browse without downloading the photos.'+(g&&f.share?` ${g[1][0]} of ${g[1][1]} months ready.`:''))
+    return el('div',{},el('div',{className:'f'},n,p,x),l)}))
   const add=f=>{conf.folders.push(f);$('serr').textContent='';setRows()}
   $('adds').replaceChildren(
     ...conf.suggest.filter(s=>!conf.folders.some(f=>f.path===s.path)).map(s=>el('button',{className:'b',textContent:`Add “${s.name}” from iCloud Drive`,style:'margin:0 8px 8px 0',onclick:()=>add({...s})})),

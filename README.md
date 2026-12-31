@@ -18,6 +18,10 @@ New versions install by themselves each time you start the app. Your version num
 
 The current version is in [version.json](version.json).
 
+## Sharing a folder
+
+If you own a folder that you share through iCloud, tick **I share this folder** in **Settings**. The app keeps small pictures in a hidden folder inside it, so the people you share with can look through everything without downloading the full photos. A full photo downloads only when it is opened.
+
 ## Remove
 
 Delete `Photo Browser.command` from your Desktop and the folder `~/Library/Application Support/Photo Browser`. Your photos are not affected.

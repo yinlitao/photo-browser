@@ -1,10 +1,10 @@
 {
-  "version": "1.1.0",
-  "notes": "Settings screen, version number and automatic updates",
+  "version": "1.2.0",
+  "notes": "Family Macs show small pictures without downloading the full photos",
   "files": {
-    "photo_browser.py": "45948e2f5bc072f6f854a82925fde51d8ce24d1335993721bf26c8f2439a66e1",
-    "index.html": "e5cb3fd88f493c9b97fe3943e7e479ad7b6370b07e9e4a619004e43329764c65",
+    "photo_browser.py": "62159028f3a7a9a2eb1d494489b13e8b18966d9c1a7ecc8362888ae6e6985cc1",
+    "index.html": "fcfb8b952b9bb1fc8ffc4dc8fcc7fb848cd53b4e43b1fa7044f18dc73d87d5fd",
     "Photo Browser.command": "d93d3e83c4dd2bc07f67394e070c33ae5d31a7b6b10bd5aa2638d83669ab2ff1",
-    "README.txt": "72f6a7fc26d103055385e2abfdcd1d67e59aa4af152b1ff3d7827bee1917bb30"
+    "README.txt": "ddfa91d557e346844d08bb7094ad31143ec860c40f94d8067b3ff94e76e18f95"
   }
 }

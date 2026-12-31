@@ -7,13 +7,13 @@ built-in tools sips, qlmanage and mdls for HEIC, video thumbnails and metadata.
 Folders to show are kept in config.json, which the Settings screen writes.
 """
 import csv, datetime, hashlib, json, mimetypes, os, re, shutil, struct, subprocess, sys
-import tempfile, threading, webbrowser
+import tempfile, threading, time, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
 UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
 CONFIG = os.path.join(HERE, "config.json")
@@ -33,6 +33,7 @@ try:
 except ImportError:
     Image = None
 
+PACKS = ".photo-browser"  # hidden folder of small pictures inside a shared photo folder
 roots, items, details = [], [], {}
 busy = threading.Semaphore(4)
 locks, locks_guard = {}, threading.Lock()
@@ -41,7 +42,8 @@ locks, locks_guard = {}, threading.Lock()
 def read_config():
     try:
         with open(CONFIG, encoding="utf-8") as f:
-            return [{"name": str(r["name"]), "path": str(r["path"])} for r in json.load(f)["folders"]]
+            return [{"name": str(r["name"]), "path": str(r["path"]), "share": bool(r.get("share"))}
+                    for r in json.load(f)["folders"]]
     except FileNotFoundError:
         return []
     except (ValueError, KeyError, TypeError) as e:
@@ -60,7 +62,7 @@ def write_config(folders):
         while re.sub(r"[^\w\-]+", "_", name).lower() in names:
             name = "%s %d" % (base, n); n += 1
         names.add(re.sub(r"[^\w\-]+", "_", name).lower())
-        clean.append({"name": name, "path": path})
+        clean.append({"name": name, "path": path, "share": bool(r.get("share"))})
     tmp = CONFIG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"folders": clean}, f, indent=2, ensure_ascii=False)
@@ -147,7 +149,7 @@ def load():
     for r in read_config():
         path = os.path.expanduser(r["path"])
         ri = len(roots)
-        roots.append({"name": r["name"], "path": path, "ok": os.path.isdir(path)})
+        roots.append({"name": r["name"], "path": path, "ok": os.path.isdir(path), "share": r["share"]})
         if not roots[ri]["ok"]:
             continue
         read_index(ri, path)
@@ -170,6 +172,7 @@ def load():
                 items.append([ri, rel, day, 1 if ext in VIDEO else 0,
                               details.get((ri, rel), {}).get("title", "")])
     items.sort(key=lambda x: (x[2], x[1]))
+    start_packing()
 
 
 def read_index(ri, path):
@@ -256,6 +259,169 @@ def cached(i, kind, size):
     finally:
         with locks_guard:
             locks.pop(dst, None)
+
+
+# ---------- small pictures shared through iCloud ----------
+# The owner's Mac stores small pictures in zip files, one per folder and month, in a
+# hidden folder next to the photos. Other Macs read those, so looking through a folder
+# never downloads the full photos.
+fetching, fetch_guard, fetch_slots = {}, threading.Lock(), threading.Semaphore(4)
+opened, progress, generation = {}, {}, [0]
+
+
+def cloud_only(path):
+    """True when macOS keeps this file in iCloud and reading it would download it."""
+    try:
+        return bool(getattr(os.stat(path), "st_flags", 0) & 0x40000000)
+    except OSError:
+        return False
+
+
+def pack_name(rel, day):
+    return "/".join(x for x in (PACKS, os.path.dirname(rel), day[:7] + ".zip") if x)
+
+
+def pack_copy(ri, name):
+    """Local copy of a pack: a path, "wait" while it is on its way, or None if there is none."""
+    src = os.path.join(roots[ri]["path"], name)
+    try:
+        st = os.stat(src)
+    except OSError:
+        return None
+    dst = os.path.join(CACHE, "packs", re.sub(r"[^\w\-]+", "_", roots[ri]["name"]),
+                       "%s.%d.%d.zip" % (name, st.st_size, int(st.st_mtime)))
+    if os.path.exists(dst):
+        return dst
+
+    def get():
+        try:
+            with fetch_slots:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(src, dst + ".part")  # downloads it from iCloud when needed
+                with zipfile.ZipFile(dst + ".part") as z:
+                    z.getinfo("index.json")
+                os.replace(dst + ".part", dst)
+                stem = os.path.basename(name) + "."
+                for old in os.listdir(os.path.dirname(dst)):
+                    if old.startswith(stem) and old != os.path.basename(dst):
+                        os.remove(os.path.join(os.path.dirname(dst), old))
+            done[1] = True
+        except (OSError, KeyError, zipfile.BadZipFile) as e:
+            print("Small pictures not ready:", name, "-", e)
+            done[2] = time.time() + 20
+        done[0].set()
+
+    with fetch_guard:
+        done = fetching.get(dst)
+        if done and done[2] and time.time() > done[2]:
+            done = None
+        if not done:
+            done = fetching[dst] = [threading.Event(), False, 0]
+            threading.Thread(target=get, daemon=True).start()
+    done[0].wait(1.5)  # never hold up the page for long
+    return dst if done[1] else "wait"
+
+
+def read_pack(path):
+    """The pack's list of files and their sizes."""
+    with zipfile.ZipFile(path) as z:
+        return json.loads(z.read("index.json").decode("utf-8"))
+
+
+def small(i):
+    """A path, picture bytes, "wait", "cloud", or None."""
+    ri, rel, src = resolve(i)
+    mine = os.path.join(CACHE, "thumbs", re.sub(r"[^\w\-]+", "_", roots[ri]["name"]), rel + ".jpg")
+    if os.path.exists(mine):
+        return mine
+    p = pack_copy(ri, pack_name(rel, items[i][2]))
+    if p == "wait":
+        return p
+    if p:
+        try:
+            if p not in opened:
+                opened[p] = read_pack(p)
+            name = os.path.basename(rel)
+            if opened[p].get(name) == os.path.getsize(src):
+                with zipfile.ZipFile(p) as z:
+                    if name + ".jpg" in z.namelist():
+                        return z.read(name + ".jpg")
+        except (OSError, KeyError, ValueError, zipfile.BadZipFile) as e:
+            print("Could not read", p, "-", e)
+    if cloud_only(src):
+        return "cloud"
+    return cached(i, "thumbs", THUMB)
+
+
+def start_packing():
+    generation[0] += 1
+    progress.clear()
+    if any(r["share"] and r["ok"] for r in roots):
+        threading.Thread(target=pack_all, args=(generation[0], list(items), [dict(r) for r in roots]),
+                         daemon=True).start()
+
+
+def pack_all(gen, snapshot, folders):
+    """Keep the shared small pictures up to date for the folders this Mac looks after."""
+    groups = {}
+    for i, x in enumerate(snapshot):
+        if folders[x[0]]["share"]:
+            groups.setdefault((x[0], pack_name(x[1], x[2])), []).append(i)
+    for ri, r in enumerate(folders):
+        if r["share"]:
+            progress[ri] = [0, sum(1 for k in groups if k[0] == ri)]
+    made = 0
+    for (ri, name), ids in sorted(groups.items(), key=lambda g: g[0][1], reverse=True):
+        try:
+            if pack_one(gen, folders[ri]["path"], name, ids, snapshot):
+                made += 1
+        except (OSError, ValueError, zipfile.BadZipFile) as e:
+            print("Could not save small pictures for", name, "-", e)
+            continue
+        if gen != generation[0]:
+            return
+        progress[ri][0] += 1
+    for ri, r in enumerate(folders):  # packs for months that no longer have photos
+        if r["share"]:
+            for d, _, files in os.walk(os.path.join(r["path"], PACKS)):
+                for f in files:
+                    rel = os.path.relpath(os.path.join(d, f), r["path"]).replace(os.sep, "/")
+                    if re.match(r"\d{4}-\d\d\.zip$", f) and (ri, rel) not in groups:
+                        os.remove(os.path.join(d, f))
+    if made:
+        print("Small pictures for sharing are up to date (%d months changed)." % made)
+
+
+def pack_one(gen, root, name, ids, snapshot):
+    want = {}
+    for i in ids:
+        try:
+            want[os.path.basename(snapshot[i][1])] = os.path.getsize(os.path.join(root, snapshot[i][1]))
+        except OSError:
+            pass
+    dst = os.path.join(root, name)
+    if os.path.exists(dst):
+        try:
+            if read_pack(dst) == want:
+                return False
+        except (KeyError, ValueError, zipfile.BadZipFile):
+            pass
+    os.makedirs(CACHE, exist_ok=True)
+    tmp = os.path.join(CACHE, "pack-%d-%d.tmp" % (os.getpid(), gen))
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for i in ids:
+            if gen != generation[0]:
+                return False
+            p = cached(i, "thumbs", THUMB)
+            if p:
+                z.write(p, os.path.basename(snapshot[i][1]) + ".jpg")
+        z.writestr("index.json", json.dumps(want, ensure_ascii=False))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    part = os.path.join(os.path.dirname(dst), ".new-" + os.path.basename(dst))
+    shutil.copyfile(tmp, part)
+    os.replace(part, dst)
+    os.remove(tmp)
+    return True
 
 
 # ---------- metadata ----------
@@ -484,7 +650,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "items": items, "version": VERSION})
             if u.path == "/settings":
                 return self.reply(200, {"folders": read_config(), "suggest": suggestions(), "version": VERSION,
-                                        "picker": sys.platform == "darwin"})
+                                        "picker": sys.platform == "darwin",
+                                        "progress": {roots[k]["path"]: v for k, v in list(progress.items()) if k < len(roots)}})
             # The file name travels with the number, so a stale page can't show the wrong picture.
             q = parse_qs(u.query)
             i = int(q.get("i", ["-1"])[0])
@@ -495,13 +662,21 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/info":
                 return self.reply(200, info(i))
             if u.path == "/thumb":
-                p = cached(i, "thumbs", THUMB)
+                p = small(i)
+                if isinstance(p, bytes):
+                    return self.reply(200, p, "image/jpeg", "private, max-age=86400")
+                if p == "wait":
+                    return self.reply(202, {"state": "wait"})
+                if p == "cloud":
+                    return self.reply(404, {"state": "cloud"})
                 if p:
                     return self.send_file(p, "image/jpeg")
                 if ext in NATIVE:
                     return self.send_file(path, mimetypes.guess_type(path)[0])
                 return self.reply(404, {"error": "no thumbnail"})
             if u.path == "/full":
+                if q.get("ahead") and cloud_only(path):
+                    return self.reply(404, {"state": "cloud"})  # only download what is opened
                 if ext in CONVERT:
                     p = cached(i, "converted", 3200)
                     return self.send_file(p, "image/jpeg") if p else self.reply(404, {"error": "cannot open"})
