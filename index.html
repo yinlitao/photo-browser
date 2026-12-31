@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Photo Browser</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:#fafaf9;--side:#f0efed;--line:#dddbd7;--ink:#1d1c1a;--soft:#66635e;--pick:#dfe7f5;--accent:#1f5fbf;--tile:#e6e4e0}
+@media(prefers-color-scheme:dark){:root{--bg:#191918;--side:#222120;--line:#383633;--ink:#eeece8;--soft:#a5a19a;--pick:#2b3a55;--accent:#8ab4f8;--tile:#2c2b29}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:auto 1fr/240px 1fr;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none!important}
+#left{grid-row:1/3;display:flex;flex-direction:column;min-height:0;background:var(--side);border-right:1px solid var(--line)}
+#side{flex:1;overflow:auto;padding:14px 10px}
+#foot{display:flex;align-items:center;justify-content:space-between;padding:8px 18px 8px 24px;border-top:1px solid var(--line);color:var(--soft);font-size:13px}
+#set{width:min(620px,calc(100vw - 40px));max-height:85vh;border:1px solid var(--line);border-radius:10px;padding:22px 24px;background:var(--bg);color:var(--ink)}
+#set::backdrop{background:rgba(0,0,0,.45)}
+#set h1{font-size:19px;margin:0 0 4px}
+#set h2{font-size:14px;margin:22px 0 4px}
+#set p{margin:4px 0 10px;color:var(--soft)}
+.f{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin:8px 0}
+#set input{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+#set .b{border:1px solid var(--line)}
+#set .go{background:var(--accent);color:var(--bg);font-weight:600}
+#set .end{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+#set .err{color:light-dark(#b3261e,#ff9d94)}
+#side h2{font-size:12px;font-weight:600;color:var(--soft);margin:16px 10px 4px}
+#side h2:first-child{margin-top:0}
+.row{display:flex;align-items:center}
+.tw{flex:0 0 24px;width:24px;padding:4px 0;text-align:center;color:var(--soft)}
+#side .pick{display:flex;justify-content:space-between;gap:8px;flex:1;min-width:0;text-align:left;padding:5px 9px}
+#side em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#side .pick[aria-pressed=true]{background:var(--pick);font-weight:600}
+#side span{color:var(--soft);font-weight:400;font-variant-numeric:tabular-nums}
+#bar{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
+#count{margin-right:auto;font-weight:600;font-variant-numeric:tabular-nums}
+#q,#kind{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+#q{width:210px}
+#bar label{display:flex;align-items:center;gap:8px;color:var(--soft)}
+#grid{overflow:auto;position:relative;outline-offset:-3px}
+#space{position:relative}
+.m{position:absolute;left:18px;font-weight:600;font-size:16px}
+.m span{color:var(--soft);font-weight:400;font-size:13px;margin-left:8px}
+.t{position:absolute;padding:0;border-radius:3px;overflow:hidden;background:var(--tile)}
+.t:hover{background:var(--tile)}
+.t img{width:100%;height:100%;object-fit:cover;display:block}
+.t:hover img{filter:brightness(1.07)}
+.t.cur{outline:3px solid var(--accent);outline-offset:1px}
+.t i{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-style:normal;font-size:12px;border-radius:4px;padding:1px 7px}
+.t b{position:absolute;inset:0;display:grid;place-items:center;padding:8px;font-weight:400;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+#msg{position:absolute;inset:80px 20px auto;text-align:center;color:var(--soft)}
+#view{position:fixed;inset:0;background:#0d0d0d;color:#eee;display:grid;grid-template:48px 1fr 76px/1fr auto;z-index:5}
+#top{grid-column:1/3;display:flex;align-items:center;gap:4px;padding:0 10px}
+#cap{flex:1;padding:0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cap span{color:#a9a9a9;margin-left:10px;font-variant-numeric:tabular-nums}
+#top button[aria-pressed=true]{background:#33415c}
+#stage{position:relative;overflow:hidden;min-width:0;min-height:0}
+#stage>img,#stage>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#stage>img{cursor:zoom-in;transform-origin:0 0;-webkit-user-drag:none;user-select:none}
+#stage>img.z{cursor:grab}
+#stage p{position:absolute;inset:45% 20px auto;text-align:center;color:#bbb}
+.nav{position:absolute;top:50%;translate:0 -50%;z-index:2;width:48px;height:76px;font-size:30px;line-height:1;background:rgba(0,0,0,.4);color:#fff}
+.nav:hover{background:rgba(70,70,70,.75)}
+.nav:disabled{visibility:hidden}
+#prev{left:10px}#next{right:10px}
+#info{width:300px;overflow:auto;padding:4px 18px 18px;border-left:1px solid #2b2b2b}
+#info dt{color:#a9a9a9;font-size:12px;margin-top:12px}
+#info dd{margin:0;overflow-wrap:anywhere}
+#info a{color:#9cc1ff}
+#strip{grid-column:1/3;display:flex;gap:4px;justify-content:center;padding:6px;overflow:hidden}
+#strip button{flex:0 0 64px;height:64px;padding:0;overflow:hidden;opacity:.55;border-radius:3px;background:#262626}
+#strip button.on{opacity:1;outline:2px solid #fff}
+#strip img{width:100%;height:100%;object-fit:cover;display:block}
+</style>
+</head>
+<body>
+<div id="left"><nav id="side" aria-label="Folders and years"></nav><div id="foot"><button id="setb">Settings</button><span id="ver"></span></div></div>
+<header id="bar">
+  <div id="count" role="status">Loading…</div>
+  <input id="q" type="search" placeholder="Search name, title or date" aria-label="Search">
+  <select id="kind" aria-label="Show"><option value="">Photos and videos</option><option value="0">Photos only</option><option value="1">Videos only</option></select>
+  <button id="order">Newest first</button>
+  <label>Size <input id="size" type="range" min="90" max="320" step="10"></label>
+</header>
+<main id="grid" tabindex="-1"><div id="space"></div><p id="msg" hidden></p></main>
+
+<dialog id="set" aria-labelledby="seth"><h1 id="seth">Your photo folders</h1>
+  <p>Photo Browser only looks at these folders. It never changes your photos.</p>
+  <div id="fl"></div><div id="adds"></div><p id="serr" class="err" role="alert"></p>
+  <h2>Version</h2><p id="vtext"></p><button class="b" id="chk">Check for updates</button>
+  <div class="end"><button id="scan">Cancel</button><button class="go" id="ssave">Save</button></div>
+</dialog>
+<section id="view" role="dialog" aria-modal="true" aria-label="Photo" hidden>
+  <div id="top">
+    <button id="close">‹ All photos</button><div id="cap"></div>
+    <button id="play">Slideshow</button><button id="reveal">Show in Finder</button><button id="ib" aria-pressed="false">Info</button>
+  </div>
+  <div id="stage"><button class="nav" id="prev" aria-label="Previous">‹</button><button class="nav" id="next" aria-label="Next">›</button></div>
+  <aside id="info" hidden></aside>
+  <div id="strip"></div>
+</section>
+<script>
+const $=id=>document.getElementById(id), GAP=6, PAD=18, HEAD=46
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const saved=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}}
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}}
+let roots=[],all=[],list=[],rows=[],root=-1,year='',newest=saved('newest','1')==='1',cur=-1,timer=0,opener=null
+const url=(kind,i)=>`/${kind}?i=${i}&f=${encodeURIComponent(all[i][1])}`
+const num=n=>n.toLocaleString('en-US')
+const MON=['January','February','March','April','May','June','July','August','September','October','November','December']
+const month=d=>(MON[+d.slice(5,7)-1]||'Unknown month')+' '+d.slice(0,4)
+const day=d=>`${(MON[+d.slice(5,7)-1]||'').slice(0,3)} ${+d.slice(8)}, ${d.slice(0,4)}`
+
+const dirOf=x=>x[1].includes('/')?x[1].slice(0,x[1].lastIndexOf('/')):''
+const inside=(x,r,d)=>(r<0||x[0]===r)&&(!d||x[1].startsWith(d+'/'))
+let dir='',tree=[],open=new Set(['0:','1:'])
+function buildTree(){
+  tree=roots.map((r,i)=>({r:i,d:'',name:r.name+(r.ok?'':' (not found)'),n:0,kids:new Map()}))
+  for(const x of all){let t=tree[x[0]];t.n++;let path='';for(const s of dirOf(x).split('/').filter(Boolean)){path+=(path?'/':'')+s;if(!t.kids.has(s))t.kids.set(s,{r:x[0],d:path,name:s,n:0,kids:new Map()});t=t.kids.get(s);t.n++}}
+}
+function side(){
+  const s=$('side'),top=s.scrollTop,out=[],focus=document.activeElement?.dataset?.k
+  const b=(text,n,on,go,k)=>{const x=el('button',{className:'pick',onclick:go},el('em',{textContent:text,title:text}),el('span',{textContent:num(n)}));x.setAttribute('aria-pressed',on);x.dataset.k=k;return x}
+  const node=(t,depth)=>{
+    const id=t.r+':'+t.d,isOpen=open.has(id),line=el('div',{className:'row'});line.style.paddingLeft=depth*14+'px'
+    if(t.kids.size){const tw=el('button',{className:'tw',textContent:isOpen?'▾':'▸',onclick:()=>{isOpen?open.delete(id):open.add(id);side()}});tw.setAttribute('aria-label',(isOpen?'Close ':'Open ')+t.name);tw.setAttribute('aria-expanded',isOpen);tw.dataset.k='t'+id;line.append(tw)}
+    else line.append(el('div',{className:'tw'}))
+    line.append(b(t.name,t.n,root===t.r&&dir===t.d,()=>pick(t.r,t.d,''),'d'+id));out.push(line)
+    if(isOpen)for(const k of [...t.kids.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})))node(k,depth+1)
+  }
+  const every=el('div',{className:'row'},el('div',{className:'tw'}),b('Everything',all.length,root<0,()=>pick(-1,'',''),'all'))
+  out.push(el('h2',{textContent:'Folders'}),every);tree.forEach(t=>node(t,0))
+  const c={};for(const x of all)if(inside(x,root,dir)){const y=x[2].slice(0,4);c[y]=(c[y]||0)+1}
+  const ys=Object.keys(c).sort().reverse()
+  if(ys.length>1){
+    out.push(el('h2',{textContent:'Years taken'}))
+    const add=(t,n,y)=>out.push(el('div',{className:'row'},el('div',{className:'tw'}),b(t,n,year===y,()=>pick(root,dir,y),'y'+y)))
+    add('All years',Object.values(c).reduce((a,b)=>a+b,0),'');ys.forEach(y=>add(y,c[y],y))
+  }
+  s.replaceChildren(...out);s.scrollTop=top
+  if(focus)[...s.querySelectorAll('button')].find(e=>e.dataset.k===focus)?.focus({preventScroll:true})
+}
+function pick(r,d,y){root=r;dir=d;year=y;side();filter()}
+function filter(){
+  const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean),k=$('kind').value
+  list=[]
+  all.forEach((x,i)=>{if(inside(x,root,dir)&&(!year||x[2].startsWith(year))&&(k===''||x[3]===+k)){
+    if(words.length){const t=(x[1]+' '+x[4]+' '+x[2]+' '+month(x[2])).toLowerCase();if(!words.every(w=>t.includes(w)))return}
+    list.push(i)}})
+  if(newest)list.reverse()
+  $('order').textContent=newest?'Newest first':'Oldest first'
+  const v=list.filter(i=>all[i][3]).length,p=list.length-v,part=(n,w)=>`${num(n)} ${w}${n===1?'':'s'}`
+  $('count').textContent=[p||!v?part(p,'photo'):'',v?part(v,'video'):''].filter(Boolean).join(', ')
+  $('msg').hidden=!!list.length
+  $('msg').textContent=all.length?'Nothing matches. Try another year or clear the search.':'No photos yet. Open Settings to choose a folder.'
+  cur=-1;layout();$('grid').scrollTop=0;draw()
+}
+/* Only the visible rows exist on the page, so 47,000 pictures scroll like 100. */
+let tile=160,cols=1
+function layout(){
+  const w=$('grid').clientWidth-PAD*2,want=+$('size').value
+  cols=Math.max(2,Math.floor((w+GAP)/(want+GAP)));tile=(w-GAP*(cols-1))/cols
+  rows=[];let y=8,a=0
+  while(a<list.length){
+    const m=all[list[a]][2].slice(0,7);let b=a;while(b<list.length&&all[list[b]][2].startsWith(m))b++
+    rows.push({y,h:HEAD,head:month(m),n:b-a});y+=HEAD
+    for(let s=a;s<b;s+=cols){rows.push({y,h:tile+GAP,s,e:Math.min(b,s+cols)});y+=tile+GAP}
+    y+=14;a=b
+  }
+  $('space').style.height=y+'px';live.clear();$('space').replaceChildren()
+}
+const live=new Map()
+function draw(){
+  const g=$('grid'),lo=g.scrollTop-500,hi=g.scrollTop+g.clientHeight+700
+  let a=0,b=rows.length;while(a<b){const m=(a+b)>>1;rows[m].y+rows[m].h<lo?a=m+1:b=m}
+  const keep=new Set()
+  for(let r=a;r<rows.length&&rows[r].y<hi;r++){
+    keep.add(r);if(live.has(r))continue
+    const R=rows[r],made=[]
+    if(R.head){const h=el('div',{className:'m'},R.head,el('span',{textContent:num(R.n)}));h.style.top=R.y+14+'px';made.push(h)}
+    else for(let p=R.s;p<R.e;p++){
+      const x=all[list[p]],t=el('button',{className:'t'+(p===cur?' cur':''),onclick:()=>open_(p)});t.dataset.p=p
+      t.setAttribute('aria-label',(x[3]?'Video, ':'Photo, ')+day(x[2])+(x[4].trim()?', '+x[4]:''))
+      t.style.cssText=`left:${PAD+(p-R.s)*(tile+GAP)}px;top:${R.y}px;width:${tile}px;height:${tile}px`
+      const im=el('img',{alt:'',decoding:'async',src:url('thumb',list[p])});im.onerror=()=>im.replaceWith(el('b',{textContent:x[1].split('/').pop()}))
+      t.append(im);if(x[3])t.append(el('i',{textContent:'▶ Video'}));made.push(t)
+    }
+    $('space').append(...made);live.set(r,made)
+  }
+  for(const [r,made] of live)if(!keep.has(r)){for(const e of made){const im=e.querySelector&&e.querySelector('img');if(im&&!im.complete)im.src='data:,';e.remove()}live.delete(r)}
+}
+const rowOf=p=>rows.findIndex(r=>!r.head&&p>=r.s&&p<r.e)
+function reveal(p){const r=rows[rowOf(p)],g=$('grid');if(r&&(r.y<g.scrollTop+HEAD||r.y+r.h>g.scrollTop+g.clientHeight))g.scrollTop=r.y-g.clientHeight/2+r.h/2;draw()}
+function mark(){for(const m of live.values())for(const e of m)if(e.dataset.p)e.classList.toggle('cur',+e.dataset.p===cur)}
+
+/* ---- one picture at a time ---- */
+let media=null,zoom=1,zx=0,zy=0
+function open_(p){$('view').hidden=false;show(p);$('close').focus({preventScroll:true})}
+function close_(){stop();if(media){media.pause?.();media.remove();media=null}$('view').hidden=true;reveal(cur);mark();$('space').querySelector('.cur')?.focus({preventScroll:true})}
+function show(p){
+  if(p<0||p>=list.length)return
+  cur=p;const i=list[p],x=all[i],st=$('stage')
+  if(media){media.pause?.();media.removeAttribute('src');media.load?.();media.remove()}
+  st.querySelector('p')?.remove()
+  const fail=()=>{if(media===m){m.remove();st.append(el('p',{textContent:x[3]?"This browser can't play this video. Use Show in Finder to open it.":"This picture can't be opened. If it's still in iCloud, check your internet connection."}))}}
+  const m=x[3]?el('video',{controls:true,autoplay:true,playsInline:true}):el('img',{alt:x[4].trim()||day(x[2]),draggable:false})
+  if(!x[3]){m.style.background=`center/contain no-repeat url("${url('thumb',i)}")`;m.onload=()=>m.style.background=''}
+  else m.onended=()=>{if(timer)step(1)}
+  m.onerror=fail;m.src=url('full',i);media=m;st.prepend(m);setZoom(1,0,0)
+  $('cap').replaceChildren(day(x[2])+(x[4].trim()?'  '+x[4].trim():''),el('span',{textContent:`${num(p+1)} of ${num(list.length)}`}))
+  $('prev').disabled=p===0;$('next').disabled=p===list.length-1
+  for(const q of [p+1,p-1,p+2])if(list[q]!==undefined&&!all[list[q]][3])new Image().src=url('full',list[q])
+  strip();if(!$('info').hidden)details()
+  if(timer)again()
+}
+const step=d=>show(cur+d)
+function strip(){
+  const n=Math.floor(innerWidth/68)-1,a=Math.max(0,Math.min(cur-(n>>1),list.length-n)),s=$('strip'),b=[]
+  for(let p=a;p<Math.min(list.length,a+n);p++){const t=el('button',{className:p===cur?'on':'',tabIndex:-1,onclick:()=>show(p)},el('img',{alt:'',src:url('thumb',list[p])}));t.setAttribute('aria-label','Go to '+(p+1));b.push(t)}
+  s.replaceChildren(...b)
+}
+async function details(){
+  const i=list[cur],box=$('info');let d
+  try{const r=await fetch(url('info',i));if(!r.ok)throw 0;d=await r.json()}catch{d={rows:[['Info',"Couldn't read this file."]]}}
+  if(list[cur]!==i)return
+  const dl=el('dl');for(const [k,v] of d.rows)dl.append(el('dt',{textContent:k}),el('dd',{textContent:v}))
+  if(d.lat!=null&&d.lon!=null)dl.append(el('dt',{textContent:'Location'}),el('dd',{},`${d.lat}, ${d.lon} `,el('a',{href:`https://maps.apple.com/?ll=${d.lat},${d.lon}&q=Photo`,target:'_blank',rel:'noreferrer',textContent:'Open in Maps'})))
+  box.replaceChildren(dl)
+}
+function toggleInfo(){const h=$('info').hidden=!$('info').hidden;$('ib').setAttribute('aria-pressed',!h);if(!h)details();setZoom(1,0,0)}
+function setZoom(z,x,y){
+  if(!media||media.tagName!=='IMG')return
+  const r=$('stage').getBoundingClientRect();zoom=Math.min(8,Math.max(1,z))
+  zx=Math.min(0,Math.max(r.width*(1-zoom),x));zy=Math.min(0,Math.max(r.height*(1-zoom),y))
+  media.style.transform=zoom>1?`translate(${zx}px,${zy}px) scale(${zoom})`:'';media.classList.toggle('z',zoom>1)
+}
+function zoomAt(z,e){const r=$('stage').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;z=Math.min(8,Math.max(1,z));setZoom(z,x-(x-zx)*z/zoom,y-(y-zy)*z/zoom)}
+function again(){clearTimeout(timer);timer=all[list[cur]][3]?-1:setTimeout(()=>cur<list.length-1?step(1):stop(),4000)}
+function stop(){clearTimeout(timer);timer=0;$('play').textContent='Slideshow'}
+function play(){if(timer)stop();else{$('play').textContent='Stop slideshow';again()}}
+
+let drag=null,wheel=0
+$('stage').addEventListener('wheel',e=>{
+  e.preventDefault()
+  if(e.ctrlKey)return zoomAt(zoom*Math.exp(-e.deltaY*.01),e)
+  if(zoom>1)return setZoom(zoom,zx-e.deltaX,zy-e.deltaY)
+  if(Math.abs(e.deltaX)>25&&Math.abs(e.deltaX)>Math.abs(e.deltaY)&&e.timeStamp-wheel>450){wheel=e.timeStamp;step(e.deltaX>0?1:-1)}
+},{passive:false})
+$('stage').addEventListener('pointerdown',e=>{if(e.target===media&&media.tagName==='IMG'){drag={x:e.clientX,y:e.clientY,zx,zy,moved:false};media.setPointerCapture(e.pointerId)}})
+$('stage').addEventListener('pointermove',e=>{if(!drag)return;const x=e.clientX-drag.x,y=e.clientY-drag.y;if(Math.hypot(x,y)>5)drag.moved=true;if(zoom>1)setZoom(zoom,drag.zx+x,drag.zy+y)})
+$('stage').addEventListener('pointerup',e=>{if(!drag)return;const d=drag;drag=null;if(!d.moved)zoom>1?setZoom(1,0,0):zoomAt(2.5,e);else if(zoom===1&&Math.abs(e.clientX-d.x)>70)step(e.clientX<d.x?1:-1)})
+$('stage').addEventListener('pointercancel',()=>drag=null)
+$('close').onclick=close_;$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('ib').onclick=toggleInfo;$('play').onclick=play
+$('reveal').onclick=()=>fetch(url('reveal',list[cur]),{method:'POST',headers:{'X-Photo-Browser':'1'}})
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||$('set').open)return
+  const k=e.key,onBtn=e.target.tagName==='BUTTON'
+  if($('view').hidden){
+    if(['INPUT','SELECT'].includes(e.target.tagName)||!list.length)return
+    const d={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[k]
+    if(d&&!$('side').contains(e.target)){e.preventDefault();cur=cur<0?0:Math.max(0,Math.min(list.length-1,cur+d));reveal(cur);mark();$('space').querySelector('.cur')?.focus({preventScroll:true})}
+    return
+  }
+  if(k==='ArrowRight'||k==='ArrowLeft'){e.preventDefault();step(k==='ArrowRight'?1:-1)}
+  else if(k==='Escape'){zoom>1?setZoom(1,0,0):close_()}
+  else if(k==='i'||k==='I')toggleInfo()
+  else if(k==='Home')show(0);else if(k==='End')show(list.length-1)
+  else if(k===' '&&(!onBtn||e.target===$('close'))){e.preventDefault();if(media?.tagName==='VIDEO')media.paused?media.play():media.pause();else play()}
+  else if(k==='Tab'){const f=[...$('view').querySelectorAll('button:not(:disabled):not([tabindex]),video,a')],a=f.indexOf(document.activeElement);if(a<0||(e.shiftKey?a===0:a===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}
+},true)
+$('size').value=saved('size','160')
+let wait=0;$('q').oninput=()=>{clearTimeout(wait);wait=setTimeout(filter,150)};$('kind').onchange=filter
+$('order').onclick=()=>{newest=!newest;save('newest',newest?1:0);filter()}
+function relay(){const g=$('grid'),r=rows.find(r=>!r.head&&r.y+r.h>g.scrollTop),p=r?r.s:0;layout();const n=rows[rowOf(p)];if(n&&p)g.scrollTop=n.y-HEAD;draw()}
+$('size').oninput=()=>{save('size',$('size').value);relay()}
+$('grid').onscroll=()=>requestAnimationFrame(draw)
+new ResizeObserver(()=>{if(rows.length)relay();if(!$('view').hidden){setZoom(1,0,0);strip()}}).observe($('grid'))
+/* ---- settings and version ---- */
+const post=(p,body)=>fetch(p,{method:'POST',headers:{'X-Photo-Browser':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}).then(r=>r.json())
+let conf={folders:[],suggest:[]}
+function setRows(){
+  $('fl').replaceChildren(...conf.folders.map((f,i)=>{
+    const n=el('input',{value:f.name,placeholder:'Name',oninput:()=>f.name=n.value}),p=el('input',{value:f.path,placeholder:'/Users/you/Pictures/Family',oninput:()=>f.path=p.value,spellcheck:false})
+    n.setAttribute('aria-label','Folder name');p.setAttribute('aria-label','Folder location')
+    const x=el('button',{className:'b',textContent:'Remove',onclick:()=>{conf.folders.splice(i,1);setRows()}});x.setAttribute('aria-label','Remove '+(f.name||'folder'))
+    return el('div',{className:'f'},n,p,x)}))
+  const add=f=>{conf.folders.push(f);$('serr').textContent='';setRows()}
+  $('adds').replaceChildren(
+    ...conf.suggest.filter(s=>!conf.folders.some(f=>f.path===s.path)).map(s=>el('button',{className:'b',textContent:`Add “${s.name}” from iCloud Drive`,style:'margin:0 8px 8px 0',onclick:()=>add({...s})})),
+    el('button',{className:'b',textContent:conf.picker?'Choose a folder…':'Add a folder',onclick:async()=>{
+      if(!conf.picker)return add({name:'',path:''})
+      const r=await post('/choose');if(r.path)add({name:r.path.split('/').pop(),path:r.path})}}))
+}
+async function settings(){conf=await fetch('/settings').then(r=>r.json());$('serr').textContent='';$('vtext').textContent=`You have version ${conf.version}. New versions install by themselves when you start Photo Browser.`;setRows();if(!$('set').open)$('set').showModal()}
+$('setb').onclick=settings;$('scan').onclick=()=>$('set').close()
+$('ssave').onclick=async()=>{$('ssave').disabled=true;try{const r=await post('/settings',{folders:conf.folders});if(r.error)$('serr').textContent=r.error;else{$('set').close();await start()}}catch{$('serr').textContent='Photo Browser has stopped. Open it again, then save.'}$('ssave').disabled=false}
+$('chk').onclick=async()=>{$('vtext').textContent='Checking…';const r=await post('/check').catch(()=>({error:'Photo Browser has stopped. Open it again.'}));$('vtext').textContent=r.error||(r.newer?`Version ${r.version} is ready. Close Photo Browser and open it again to get it. ${r.notes}`:`You have the latest version, ${conf.version}.`)}
+async function start(){
+  try{const d=await fetch('/items').then(r=>r.json());roots=d.roots;all=d.items;$('ver').textContent='Version '+d.version;root=-1;dir='';year='';buildTree();side();filter();if(!roots.length)settings()}
+  catch{$('count').textContent='Photo Browser has stopped. Open it again to continue.'}
+}
+start()
+</script>
+</body>
+</html>

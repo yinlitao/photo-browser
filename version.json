@@ -1,0 +1,10 @@
+{
+  "version": "1.1.0",
+  "notes": "Settings screen, version number and automatic updates",
+  "files": {
+    "photo_browser.py": "45948e2f5bc072f6f854a82925fde51d8ce24d1335993721bf26c8f2439a66e1",
+    "index.html": "e5cb3fd88f493c9b97fe3943e7e479ad7b6370b07e9e4a619004e43329764c65",
+    "Photo Browser.command": "d93d3e83c4dd2bc07f67394e070c33ae5d31a7b6b10bd5aa2638d83669ab2ff1",
+    "README.txt": "72f6a7fc26d103055385e2abfdcd1d67e59aa4af152b1ff3d7827bee1917bb30"
+  }
+}

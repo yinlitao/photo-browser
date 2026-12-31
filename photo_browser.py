@@ -1,0 +1,608 @@
+#!/usr/bin/env python3
+"""Photo Browser: view folders of photos and videos in your web browser.
+
+Read-only: it never changes, moves or deletes your photos. It runs only on this
+computer (127.0.0.1). Needs Python 3.8+ and nothing else; on a Mac it uses the
+built-in tools sips, qlmanage and mdls for HEIC, video thumbnails and metadata.
+Folders to show are kept in config.json, which the Settings screen writes.
+"""
+import csv, datetime, hashlib, json, mimetypes, os, re, shutil, struct, subprocess, sys
+import tempfile, threading, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "1.1.0"
+UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
+UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
+CONFIG = os.path.join(HERE, "config.json")
+PENDING = os.path.join(HERE, "update-pending")
+BAD = os.path.join(HERE, "update-skipped")
+PREVIOUS = os.path.join(HERE, "previous")
+ICLOUD = "~/Library/Mobile Documents/com~apple~CloudDocs/"
+CACHE = os.path.join(HERE, "cache")
+PORT = int(os.environ.get("PB_PORT", 8765))
+THUMB = 400
+NATIVE = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+CONVERT = {".heic", ".heif", ".tif", ".tiff", ".dng", ".nef", ".cr2", ".cr3", ".arw", ".bmp"}
+VIDEO = {".mov", ".mp4", ".m4v"}
+try:
+    from PIL import Image, ImageOps
+    Image.MAX_IMAGE_PIXELS = None
+except ImportError:
+    Image = None
+
+roots, items, details = [], [], {}
+busy = threading.Semaphore(4)
+locks, locks_guard = {}, threading.Lock()
+
+
+def read_config():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            return [{"name": str(r["name"]), "path": str(r["path"])} for r in json.load(f)["folders"]]
+    except FileNotFoundError:
+        return []
+    except (ValueError, KeyError, TypeError) as e:
+        print("config.json could not be read:", e)
+        return []
+
+
+def write_config(folders):
+    clean, names = [], set()
+    for r in folders:
+        path = str(r["path"]).strip()
+        name = str(r.get("name") or "").strip() or os.path.basename(path.rstrip("/")) or path
+        if not path or not os.path.isdir(os.path.expanduser(path)):
+            raise ValueError("Folder not found: " + path)
+        base, n = name, 2
+        while re.sub(r"[^\w\-]+", "_", name).lower() in names:
+            name = "%s %d" % (base, n); n += 1
+        names.add(re.sub(r"[^\w\-]+", "_", name).lower())
+        clean.append({"name": name, "path": path})
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"folders": clean}, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CONFIG)
+
+
+def suggestions():
+    """Folders in iCloud Drive that a new person probably wants."""
+    have = {os.path.realpath(os.path.expanduser(r["path"])) for r in read_config()}
+    found = []
+    for name in ("Flickr-Preview", "Flickr", "Litao Phone"):
+        p = ICLOUD + name
+        if os.path.isdir(os.path.expanduser(p)) and os.path.realpath(os.path.expanduser(p)) not in have:
+            found.append({"name": name, "path": p})
+    return found
+
+
+def choose_folder():
+    if sys.platform != "darwin":
+        return None
+    out = run(["osascript", "-e", "activate", "-e",
+               'POSIX path of (choose folder with prompt "Choose a folder of photos")'], 600)
+    p = out.stdout.decode("utf-8", "replace").strip()
+    return p.rstrip("/") or None
+
+
+# ---------- updates ----------
+def ver(v):
+    return tuple(int(x) for x in str(v).split("."))
+
+
+def fetch(name, seconds=6):
+    """curl comes with macOS and uses the system's certificates."""
+    out = run(["curl", "-fsSL", "--proto", "=https,http" if UPDATE_URL.startswith("http://127.") else "=https",
+               "--max-time", str(seconds), UPDATE_URL + name.replace(" ", "%20")], seconds + 5)
+    if out.returncode:
+        raise OSError("could not reach the update page")
+    return out.stdout
+
+
+def latest():
+    m = json.loads(fetch("version.json").decode("utf-8"))
+    ver(m["version"])
+    return m
+
+
+def update():
+    """Install a newer published version. Returns its number, or None."""
+    m = latest()
+    try:
+        with open(BAD) as f:
+            skipped = f.read().strip()
+    except OSError:
+        skipped = ""
+    if ver(m["version"]) <= ver(VERSION) or m["version"] == skipped:
+        return None
+    print("Updating to version", m["version"], "...")
+    new = {}
+    for name in UPDATE_FILES:
+        data = fetch(name, 30)
+        if hashlib.sha256(data).hexdigest() != m["files"][name]:
+            raise OSError("the new files are not complete yet")
+        new[name] = data
+    compile(new["photo_browser.py"], "photo_browser.py", "exec")
+    os.makedirs(PREVIOUS, exist_ok=True)
+    for name in UPDATE_FILES:
+        old = os.path.join(HERE, name)
+        if os.path.exists(old):
+            shutil.copy2(old, os.path.join(PREVIOUS, name))
+    # If this version fails to start, the launcher puts the previous one back.
+    with open(PENDING, "w") as f:
+        f.write(m["version"])
+    for name, data in new.items():
+        p = os.path.join(HERE, name)
+        with open(p + ".new", "wb") as f:
+            f.write(data)
+        os.chmod(p + ".new", 0o755 if name.endswith(".command") else 0o644)
+        os.replace(p + ".new", p)
+    return m["version"]
+
+
+def load():
+    roots.clear(); items.clear(); details.clear()
+    for r in read_config():
+        path = os.path.expanduser(r["path"])
+        ri = len(roots)
+        roots.append({"name": r["name"], "path": path, "ok": os.path.isdir(path)})
+        if not roots[ri]["ok"]:
+            continue
+        read_index(ri, path)
+        for d, dirs, files in os.walk(path):
+            dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+            for name in files:
+                ext = os.path.splitext(name)[1].lower()
+                if name.startswith(".") or ext not in NATIVE | CONVERT | VIDEO:
+                    continue
+                rel = os.path.relpath(os.path.join(d, name), path).replace(os.sep, "/")
+                m = re.match(r"((?:19|20)\d\d)(\d\d)(\d\d)(?!\d)", name)
+                if m:
+                    day = "-".join(m.groups())
+                else:
+                    try:
+                        t = os.stat(os.path.join(d, name)).st_mtime
+                        day = datetime.date.fromtimestamp(t).isoformat()
+                    except OSError:
+                        day = "0000-00-00"
+                items.append([ri, rel, day, 1 if ext in VIDEO else 0,
+                              details.get((ri, rel), {}).get("title", "")])
+    items.sort(key=lambda x: (x[2], x[1]))
+
+
+def read_index(ri, path):
+    """index.csv, when present, holds original titles, albums and tags."""
+    try:
+        with open(os.path.join(path, "index.csv"), newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                rel = row.get("new_path") or row.get("path")
+                if rel:
+                    details[(ri, rel)] = {
+                        "title": row.get("title") or row.get("original_name") or "",
+                        "albums": row.get("albums") or "", "tags": row.get("tags") or "",
+                        "taken": row.get("date_taken") or "", "flickr": row.get("flickr_id") or ""}
+    except (OSError, csv.Error, UnicodeError) as e:
+        if not isinstance(e, FileNotFoundError):
+            print("Could not read index.csv in", path, "-", e)
+
+
+def resolve(i):
+    ri, rel = items[i][0], items[i][1]
+    return ri, rel, os.path.join(roots[ri]["path"], rel)
+
+
+def run(cmd, timeout=120):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout)
+
+
+def sips(src, dst, size):
+    run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", "-Z", str(size), src, "--out", dst])
+    return os.path.exists(dst) and os.path.getsize(dst) > 0
+
+
+def render(src, dst, size, video):
+    """Write a JPEG no larger than size. Returns True when it worked."""
+    ext = os.path.splitext(src)[1].lower()
+    if video:
+        if shutil.which("qlmanage"):
+            with tempfile.TemporaryDirectory() as t:
+                run(["qlmanage", "-t", "-s", str(size), "-o", t, src], 60)
+                made = os.listdir(t)
+                if made and sips(os.path.join(t, made[0]), dst, size):
+                    return True
+        if shutil.which("ffmpeg"):
+            run(["ffmpeg", "-y", "-i", src, "-frames:v", "1", "-vf",
+                 "scale=%d:%d:force_original_aspect_ratio=decrease" % (size, size), "-f", "mjpeg", dst])
+            return os.path.exists(dst) and os.path.getsize(dst) > 0
+        return False
+    if Image and ext in NATIVE:
+        try:
+            with Image.open(src) as im:
+                icc = im.info.get("icc_profile")
+                im.draft("RGB", (size, size))
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((size, size), Image.LANCZOS)
+                im.save(dst, "JPEG", quality=75, **({"icc_profile": icc} if icc else {}))
+            return True
+        except Exception:
+            pass
+    return bool(shutil.which("sips")) and sips(src, dst, size)
+
+
+def cached(i, kind, size):
+    ri, rel, src = resolve(i)
+    dst = os.path.join(CACHE, kind, re.sub(r"[^\w\-]+", "_", roots[ri]["name"]), rel + ".jpg")
+    with locks_guard:
+        lock = locks.setdefault(dst, threading.Lock())
+    try:
+        with lock:
+            if os.path.exists(dst) and os.path.getsize(dst):
+                return dst
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            tmp = dst + ".part.jpg"
+            with busy:
+                ok = render(src, tmp, size, items[i][3])
+            if ok:
+                os.replace(tmp, dst)
+                return dst
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return None
+    except (OSError, subprocess.SubprocessError) as e:
+        print("Could not make a picture for", rel, "-", e)
+        return None
+    finally:
+        with locks_guard:
+            locks.pop(dst, None)
+
+
+# ---------- metadata ----------
+TAGS = {0x10F: "make", 0x110: "model", 0x132: "modified", 0x131: "software", 0x112: "orientation",
+        0x829A: "exposure", 0x829D: "fnumber", 0x8827: "iso", 0x9003: "taken", 0x920A: "focal",
+        0xA434: "lens", 0xA405: "focal35"}
+SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8}
+
+
+def jpeg_info(path):
+    """Pixel size and EXIF from a JPEG header, without any extra libraries."""
+    out = {}
+    with open(path, "rb") as f:
+        if f.read(2) != b"\xff\xd8":
+            return out
+        while True:
+            b = f.read(4)
+            if len(b) < 4 or b[0] != 0xFF:
+                return out
+            n = struct.unpack(">H", b[2:])[0] - 2
+            if b[1] == 0xDA:
+                return out
+            data = f.read(n)
+            if b[1] == 0xE1 and data[:6] == b"Exif\0\0" and "taken" not in out:
+                try:
+                    exif(data[6:], out)
+                except (struct.error, IndexError, ValueError):
+                    pass
+            elif 0xC0 <= b[1] <= 0xCF and b[1] not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack(">HH", data[1:5])
+                if out.get("orientation", 1) in (5, 6, 7, 8):
+                    w, h = h, w
+                out["width"], out["height"] = w, h
+                return out
+
+
+def exif(d, out):
+    e = "<" if d[:2] == b"II" else ">"
+
+    def ifd(off):
+        res = {}
+        for k in range(struct.unpack_from(e + "H", d, off)[0]):
+            tag, typ, cnt, raw = struct.unpack_from(e + "HHI4s", d, off + 2 + 12 * k)
+            size = SIZES.get(typ, 0) * cnt
+            if not size or size > 65536:
+                continue
+            p = off + 10 + 12 * k if size <= 4 else struct.unpack(e + "I", raw)[0]
+            try:
+                if typ == 2:
+                    v = d[p:p + cnt].split(b"\0")[0].decode("utf-8", "replace").strip()
+                elif typ in (5, 10):
+                    f = e + ("II" if typ == 5 else "ii")
+                    q = [struct.unpack_from(f, d, p + 8 * j) for j in range(cnt)]
+                    v = [a / b if b else 0 for a, b in q]
+                    v = v[0] if cnt == 1 else v
+                elif typ in (3, 4, 9):
+                    v = struct.unpack_from(e + {3: "H", 4: "I", 9: "i"}[typ], d, p)[0]
+                else:
+                    continue
+            except struct.error:
+                continue
+            res[tag] = v
+        return res
+
+    main = ifd(struct.unpack_from(e + "I", d, 4)[0])
+    sub = ifd(main[0x8769]) if 0x8769 in main else {}
+    gps = ifd(main[0x8825]) if 0x8825 in main else {}
+    for src in (main, sub):
+        for t, v in src.items():
+            if t in TAGS and v not in ("", None):
+                out[TAGS[t]] = v
+    if isinstance(gps.get(2), list) and isinstance(gps.get(4), list) and len(gps[2]) == len(gps[4]) == 3:
+        lat, lon = (v[0] + v[1] / 60 + v[2] / 3600 for v in (gps[2], gps[4]))
+        if lat or lon:
+            out["lat"] = round(-lat if gps.get(1) == "S" else lat, 6)
+            out["lon"] = round(-lon if gps.get(3) == "W" else lon, 6)
+
+
+MD = {"kMDItemPixelWidth": "width", "kMDItemPixelHeight": "height", "kMDItemAcquisitionMake": "make",
+      "kMDItemAcquisitionModel": "model", "kMDItemLensModel": "lens", "kMDItemFNumber": "fnumber",
+      "kMDItemExposureTimeSeconds": "exposure", "kMDItemISOSpeed": "iso", "kMDItemFocalLength": "focal",
+      "kMDItemLatitude": "lat", "kMDItemLongitude": "lon", "kMDItemDurationSeconds": "duration",
+      "kMDItemContentCreationDate": "taken"}
+
+
+def spotlight(path):
+    out = {}
+    if not shutil.which("mdls"):
+        return out
+    args = ["mdls"]
+    for k in MD:
+        args += ["-name", k]
+    for line in run(args + [path], 20).stdout.decode("utf-8", "replace").splitlines():
+        k, _, v = line.partition("=")
+        k, v = k.strip(), v.strip().strip('"')
+        if k in MD and v not in ("(null)", ""):
+            try:
+                out[MD[k]] = v if MD[k] in ("make", "model", "lens", "taken") else float(v)
+            except ValueError:
+                pass
+    return out
+
+
+def info(i):
+    ri, rel, path = resolve(i)
+    st = os.stat(path)
+    m = {}
+    if rel.lower().endswith((".jpg", ".jpeg")):
+        m = jpeg_info(path)
+    if not m.get("width"):
+        m = dict(spotlight(path), **m)
+    d = details.get((ri, rel), {})
+    rows = []
+
+    def add(label, value):
+        if value not in (None, ""):
+            rows.append([label, str(value)])
+    taken = str(d.get("taken") or m.get("taken") or "")
+    add("Date taken", re.sub(r"^(\d{4}):(\d\d):", r"\1-\2-", taken) or items[i][2])
+    add("Title", d.get("title"))
+    add("Albums", (d.get("albums") or "").replace(";", ", "))
+    add("Tags", (d.get("tags") or "").replace(";", ", "))
+    if m.get("width"):
+        w, h = int(m["width"]), int(m["height"])
+        add("Dimensions", "%d × %d (%.1f MP)" % (w, h, w * h / 1e6) if not items[i][3] else "%d × %d" % (w, h))
+    if m.get("duration"):
+        add("Length", "%d:%02d" % divmod(int(round(m["duration"])), 60))
+    mk, md = str(m.get("make", "")), str(m.get("model", ""))
+    add("Camera", md if md.lower().startswith(mk.lower().split(" ")[0]) else (mk + " " + md).strip())
+    add("Lens", m.get("lens"))
+    x = []
+    if m.get("focal"):
+        x.append("%g mm" % round(m["focal"], 1))
+    if m.get("fnumber"):
+        x.append("f/%g" % round(m["fnumber"], 1))
+    if m.get("exposure"):
+        s = m["exposure"]
+        x.append("1/%d s" % round(1 / s) if s < 0.5 else "%g s" % round(s, 1))
+    if m.get("iso"):
+        x.append("ISO %d" % m["iso"])
+    add("Settings", ", ".join(x))
+    add("File", os.path.basename(rel))
+    add("Folder", roots[ri]["name"] + ("/" + os.path.dirname(rel) if os.path.dirname(rel) else ""))
+    add("File size", "%.1f MB" % (st.st_size / 1e6) if st.st_size > 1e6 else "%d KB" % (st.st_size / 1e3))
+    add("Flickr ID", d.get("flickr"))
+    return {"rows": rows, "lat": m.get("lat"), "lon": m.get("lon")}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
+    def log_message(self, *a):
+        pass
+
+    def allowed(self):
+        """Only this computer's own page may talk to the program."""
+        if self.headers.get("Host") in ("127.0.0.1:%d" % PORT, "localhost:%d" % PORT):
+            return True
+        self.reply(403, b"Not allowed", "text/plain")
+        return False
+
+    def reply(self, code, body, ctype="application/json", cache="no-store"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_file(self, path, ctype):
+        size = os.path.getsize(path)
+        a, b, code = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
+        if m and (m.group(1) or m.group(2)) and size:
+            if m.group(1):
+                a = int(m.group(1)); b = min(int(m.group(2) or b), b)
+            else:
+                a = max(0, size - int(m.group(2)))
+            code = 206
+            if a > b:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        with open(path, "rb") as f:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(b - a + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "private, max-age=86400")
+            if code == 206:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, size))
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            f.seek(a)
+            left = b - a + 1
+            while left:
+                buf = f.read(min(1 << 18, left))
+                if not buf:
+                    self.close_connection = True
+                    break
+                self.wfile.write(buf)
+                left -= len(buf)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        u = urlsplit(self.path)
+        try:
+            if u.path == "/":
+                with open(os.path.join(HERE, "index.html"), "rb") as f:
+                    return self.reply(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/ping":
+                return self.reply(200, {"app": "photo-browser"})
+            if u.path == "/items":
+                return self.reply(200, {"roots": [{"name": r["name"], "ok": r["ok"]} for r in roots],
+                                        "items": items, "version": VERSION})
+            if u.path == "/settings":
+                return self.reply(200, {"folders": read_config(), "suggest": suggestions(), "version": VERSION,
+                                        "picker": sys.platform == "darwin"})
+            # The file name travels with the number, so a stale page can't show the wrong picture.
+            q = parse_qs(u.query)
+            i = int(q.get("i", ["-1"])[0])
+            if not 0 <= i < len(items) or q.get("f", [""])[0] != items[i][1]:
+                return self.reply(404, {"error": "not found"})
+            path = resolve(i)[2]
+            ext = os.path.splitext(path)[1].lower()
+            if u.path == "/info":
+                return self.reply(200, info(i))
+            if u.path == "/thumb":
+                p = cached(i, "thumbs", THUMB)
+                if p:
+                    return self.send_file(p, "image/jpeg")
+                if ext in NATIVE:
+                    return self.send_file(path, mimetypes.guess_type(path)[0])
+                return self.reply(404, {"error": "no thumbnail"})
+            if u.path == "/full":
+                if ext in CONVERT:
+                    p = cached(i, "converted", 3200)
+                    return self.send_file(p, "image/jpeg") if p else self.reply(404, {"error": "cannot open"})
+                return self.send_file(path, "video/mp4" if ext in VIDEO else mimetypes.guess_type(path)[0])
+            self.reply(404, {"error": "not found"})
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except FileNotFoundError:
+            self.reply(404, {"error": "file is missing"})
+        except Exception as e:
+            print("Problem with", u.path, "-", e)
+            self.close_connection = True
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        if self.headers.get("X-Photo-Browser") != "1":
+            return self.reply(403, {"error": "not allowed"})
+        u = urlsplit(self.path)
+        if u.path == "/reveal":
+            q = parse_qs(u.query)
+            i = int(q.get("i", ["-1"])[0])
+            if 0 <= i < len(items) and q.get("f", [""])[0] == items[i][1] and sys.platform == "darwin":
+                subprocess.Popen(["open", "-R", resolve(i)[2]])
+                return self.reply(200, {"ok": True})
+        elif u.path == "/choose":
+            return self.reply(200, {"path": choose_folder()})
+        elif u.path == "/settings":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n < 100000:
+                    raise ValueError("Nothing to save")
+                write_config(json.loads(self.rfile.read(n).decode("utf-8"))["folders"])
+                load()
+                return self.reply(200, {"ok": True})
+            except (ValueError, KeyError, TypeError, OSError) as e:
+                return self.reply(400, {"error": str(e)})
+        elif u.path == "/check":
+            try:
+                m = latest()
+                return self.reply(200, {"version": m["version"], "newer": ver(m["version"]) > ver(VERSION),
+                                        "notes": str(m.get("notes", ""))})
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                return self.reply(200, {"error": "Couldn't check. Are you online?"})
+        elif u.path == "/quit":
+            self.reply(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown).start()
+            return
+        self.reply(404, {"error": "not found"})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # a closed browser tab is normal
+            super().handle_error(request, client_address)
+
+
+def main():
+    url = "http://127.0.0.1:%d/" % PORT
+    show = "--no-open" not in sys.argv
+    try:
+        srv = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        try:
+            if json.load(urlopen(url + "ping", timeout=3)).get("app") == "photo-browser":
+                print("Photo Browser is already running. Opening it.")
+                webbrowser.open(url)
+                return
+        except Exception:
+            pass
+        sys.exit("Port %d is in use by another program." % PORT)
+    print("Photo Browser", VERSION)
+    if "--no-update" not in sys.argv:
+        try:
+            if update():
+                srv.server_close()
+                sys.stdout.flush()
+                os.execv(sys.executable, [sys.executable, os.path.join(HERE, "photo_browser.py"), "--no-update"]
+                         + [a for a in sys.argv[1:] if a != "--no-update"])
+        except Exception as e:
+            print("No update this time:", e)
+    print("Reading your folders...")
+    load()
+    for r in roots:
+        if not r["ok"]:
+            print("Folder not found:", r["path"])
+    print("%d photos and videos. Photo Browser is at %s" % (len(items), url))
+    print("Keep this window open while you browse. Close it to stop.")
+    if os.path.exists(PENDING):
+        os.remove(PENDING)
+    if show:
+        threading.Timer(0.5, webbrowser.open, [url]).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    print("Stopped.")
+
+
+if __name__ == "__main__":
+    main()
