@@ -1,10 +1,10 @@
 {
-  "version": "1.4.0",
-  "notes": "Star ratings, comments and sharing",
+  "version": "1.5.0",
+  "notes": "Filter by everyone's average, my ratings, or any person",
   "files": {
-    "photo_browser.py": "6f4d2e5304e934480b80af35cbd550c5b8bc4e6bc4b549fdccdd605711fa46e3",
-    "index.html": "e06e4585e804fb8eece928934ab8ea02d49d264b0a2c1e202f4288c468c88f4a",
+    "photo_browser.py": "73292c3c3839720795e25ae475d9f449f66edcc03a7e8793499365ee1932b5b5",
+    "index.html": "4696ac240e99b8454484e47b71cfbca32405506dfdc8b91f3ef263620fbe10e6",
     "Photo Browser.command": "d93d3e83c4dd2bc07f67394e070c33ae5d31a7b6b10bd5aa2638d83669ab2ff1",
-    "README.txt": "0a402faf8ddcfe6bb2dfdbe63deb56fce07ab2ef6cb90ad0181323f64e162091"
+    "README.txt": "b6500068dc789fea5e9e9bb6ed1d349968cb7ea80a4b591b6ac2cd0c8d22fbe2"
   }
 }

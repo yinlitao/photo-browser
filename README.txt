@@ -22,6 +22,9 @@ Ratings and comments: the owner makes one iCloud Drive folder called "Photo
 Comments" and shares it with "Can make changes". Everyone accepts it, then types
 their name in Settings. Each person has their own file there.
 
+The rating filter can use everyone's average, only your ratings, or the highest
+rating from any person. The number on the small pictures follows that choice.
+
 Sharing: if you share a folder with family through iCloud, tick "I share this
 folder" in Settings. Only the owner does this. The app then keeps small pictures
 in a hidden folder (.photo-browser) inside it, so others can look through the

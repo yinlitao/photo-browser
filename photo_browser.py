@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
 UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
 CONFIG = os.path.join(HERE, "config.json")
