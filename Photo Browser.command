@@ -1,11 +1,16 @@
 #!/bin/bash
 cd "$(dirname "$0")" || exit 1
 shopt -s nullglob
-# If the last update never managed to start, go back to the version before it.
+# An update that fails to start twice is undone. Once can just be a window closed early.
 if [ -f update-pending ] && [ -f previous/photo_browser.py ]; then
-  echo "The last update did not start. Going back to the previous version."
-  mv -f update-pending update-skipped
-  cp -p previous/photo_browser.py previous/index.html .
+  if [ -f update-tried ]; then
+    echo "The last update did not start. Going back to the previous version."
+    rm -f update-tried
+    mv -f update-pending update-skipped
+    cp -p previous/photo_browser.py previous/index.html .
+  else
+    touch update-tried
+  fi
 fi
 # Use the first Python 3.8+ that really runs. Apple's /usr/bin/python3 comes last,
 # because it stops at the Xcode license when that has not been accepted.

@@ -1,10 +1,10 @@
 {
-  "version": "1.5.0",
-  "notes": "Filter by everyone's average, my ratings, or any person",
+  "version": "1.5.1",
+  "notes": "Filter by everyone's average, my ratings, or any person. Safer updates.",
   "files": {
-    "photo_browser.py": "73292c3c3839720795e25ae475d9f449f66edcc03a7e8793499365ee1932b5b5",
+    "photo_browser.py": "a006e5621086ef0db334758aafffa52fa32a2f6ed887beafba65f69292cd5ac0",
     "index.html": "4696ac240e99b8454484e47b71cfbca32405506dfdc8b91f3ef263620fbe10e6",
-    "Photo Browser.command": "d93d3e83c4dd2bc07f67394e070c33ae5d31a7b6b10bd5aa2638d83669ab2ff1",
+    "Photo Browser.command": "646cdbd45adfda51cb8a02d7f9e82ec5003e67adf9df709ebbd548bf25005964",
     "README.txt": "b6500068dc789fea5e9e9bb6ed1d349968cb7ea80a4b591b6ac2cd0c8d22fbe2"
   }
 }

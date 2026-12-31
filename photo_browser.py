@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
 UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
 CONFIG = os.path.join(HERE, "config.json")
@@ -976,8 +976,9 @@ def main():
             print("Folder not found:", r["path"])
     print("%d photos and videos. Photo Browser is at %s" % (len(items), url))
     print("Keep this window open while you browse. Close it to stop.")
-    if os.path.exists(PENDING):
-        os.remove(PENDING)
+    for f in (PENDING, os.path.join(HERE, "update-tried")):
+        if os.path.exists(f):
+            os.remove(f)
     threading.Thread(target=talk.watch, daemon=True).start()
     if show:
         threading.Timer(0.5, webbrowser.open, [url]).start()
