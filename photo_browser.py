@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 UPDATE_URL = os.environ.get("PB_UPDATE_URL", "https://raw.githubusercontent.com/yinlitao/photo-browser/main/")
 UPDATE_FILES = ("photo_browser.py", "index.html", "Photo Browser.command", "README.txt")
 CONFIG = os.path.join(HERE, "config.json")
@@ -77,11 +77,20 @@ def suggestions():
     """Folders in iCloud Drive that a new person probably wants."""
     have = {os.path.realpath(os.path.expanduser(r["path"])) for r in read_config()}
     found = []
-    for name in ("Flickr-Preview", "Flickr", "Litao Phone"):
+    for name in ("Flickr", "Litao Phone"):
         p = ICLOUD + name
         if os.path.isdir(os.path.expanduser(p)) and os.path.realpath(os.path.expanduser(p)) not in have:
             found.append({"name": name, "path": p})
     return found
+
+
+def first_setup():
+    """With no settings yet, use the shared photo folders found in iCloud Drive."""
+    if not os.path.exists(CONFIG):
+        found = suggestions()
+        if found:
+            write_config(found)
+            print("Found in iCloud Drive:", ", ".join(f["name"] for f in found))
 
 
 def choose_folder():
@@ -441,13 +450,16 @@ class Talk:
         self.files, self.rev, self.view = {}, 0, {"ratings": {}, "comments": {}}
 
     def folder(self):
+        """The family's Photo Comments folder always wins, so nobody can pick a wrong one."""
+        p = os.path.expanduser(ICLOUD + "Photo Comments")
+        if os.path.isdir(p):
+            return p
         try:
             with open(CONFIG, encoding="utf-8") as f:
-                p = json.load(f).get("comments") or ""
+                p = os.path.expanduser(json.load(f).get("comments") or "")
         except (OSError, ValueError, AttributeError):
-            p = ""
-        p = os.path.expanduser(p or ICLOUD + "Photo Comments")
-        return p if os.path.isdir(p) else None
+            return None
+        return p if p and os.path.isdir(p) else None
 
     def me(self):
         try:
@@ -537,8 +549,9 @@ class Talk:
         d, m = self.folder(), self.me()
         if not d:
             raise ValueError("The Photo Comments folder isn't set up yet. Open Settings.")
-        if not m:
-            raise ValueError("Type your name in Settings first.")
+        if not m:  # start with the name on this Mac; it can be changed in Settings
+            self.set_name(full_name())
+            m = self.me()
         with self.lock:
             p = os.path.join(d, m["id"] + ".json")
             mine = {"name": m["name"], "ratings": {}, "comments": []}
@@ -571,6 +584,7 @@ class Talk:
 
 
 talk = Talk()
+MY_NAME = ""
 
 
 def photo_key(i):
@@ -820,10 +834,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, {"same": True})
                 m = talk.me()
                 with talk.lock:
-                    return self.reply(200, dict(talk.view, rev=talk.rev, on=bool(talk.folder()), me=m["name"] if m else ""))
+                    return self.reply(200, dict(talk.view, rev=talk.rev, on=bool(talk.folder()), me=m["name"] if m else MY_NAME))
             if u.path == "/settings":
                 m = talk.me()
-                return self.reply(200, {"me": m["name"] if m else "", "guess": "" if m else full_name(),
+                return self.reply(200, {"me": m["name"] if m else "", "guess": "" if m else MY_NAME, "auto": os.path.isdir(os.path.expanduser(ICLOUD + "Photo Comments")),
                                         "comments": talk.folder() or "", "folders": read_config(), "suggest": suggestions(), "version": VERSION,
                                         "picker": sys.platform == "darwin",
                                         "progress": {roots[k]["path"]: v for k, v in list(progress.items()) if k < len(roots)}})
@@ -970,6 +984,9 @@ def main():
         except Exception as e:
             print("No update this time:", e)
     print("Reading your folders...")
+    global MY_NAME
+    MY_NAME = full_name()
+    first_setup()
     load()
     for r in roots:
         if not r["ok"]:

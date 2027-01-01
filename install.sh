@@ -36,6 +36,6 @@ main() {
   chmod +x "$HOME/Desktop/Photo Browser.command"
   echo
   echo "Done. Double-click \"Photo Browser\" on your Desktop to start it."
-  echo "The first time, choose your photo folder and click Save."
+  echo "It finds the shared photos in your iCloud Drive by itself."
 }
 main "$@"

@@ -1,10 +1,10 @@
 {
-  "version": "1.5.1",
-  "notes": "Filter by everyone's average, my ratings, or any person. Safer updates.",
+  "version": "1.6.0",
+  "notes": "No setup needed: finds the shared folders by itself",
   "files": {
-    "photo_browser.py": "a006e5621086ef0db334758aafffa52fa32a2f6ed887beafba65f69292cd5ac0",
-    "index.html": "4696ac240e99b8454484e47b71cfbca32405506dfdc8b91f3ef263620fbe10e6",
+    "photo_browser.py": "0b592e57ccc298b6f3814509bec43df6337723fa9b2b4da0de20d319db0cbd45",
+    "index.html": "88d60f917eb4ea3ca8fe9523f344d3d28d3c9e03ec03ad4188b4e9a7fd31deb5",
     "Photo Browser.command": "646cdbd45adfda51cb8a02d7f9e82ec5003e67adf9df709ebbd548bf25005964",
-    "README.txt": "b6500068dc789fea5e9e9bb6ed1d349968cb7ea80a4b591b6ac2cd0c8d22fbe2"
+    "README.txt": "604652e83c01d40ce8493156ad8ccb70f919fd419b435c2614a1040b16e9211d"
   }
 }

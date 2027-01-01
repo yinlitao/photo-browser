@@ -23,6 +23,9 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 #set::backdrop{background:rgba(0,0,0,.45)}
 #set h1{font-size:19px;margin:0 0 4px}
 #set h2{font-size:14px;margin:22px 0 4px}
+#own{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+#own summary{cursor:pointer;color:var(--soft)}
+#own[open] summary{margin-bottom:8px}
 #set p{margin:4px 0 10px;color:var(--soft)}
 .f{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin:8px 0}
 #set input{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
@@ -119,13 +122,18 @@ button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 </header>
 <main id="grid" tabindex="-1"><div id="space"></div><p id="msg" hidden></p></main>
 
-<dialog id="set" aria-labelledby="seth"><h1 id="seth">Your photo folders</h1>
-  <p>Photo Browser never changes your photos.</p>
-  <div id="fl"></div><div id="adds"></div><p id="serr" class="err" role="alert"></p>
-  <h2>Ratings and comments</h2><p>Saved in a small shared folder called Photo Comments, never in your photos.</p>
+<dialog id="set" aria-labelledby="seth"><h1 id="seth">Settings</h1>
+  <p id="hint"></p>
   <div class="f"><label for="me">Your name</label><input id="me" maxlength="40" autocomplete="off"><span></span></div>
-  <div class="f"><label for="cf">Shared folder</label><input id="cf" spellcheck="false" placeholder="Not found on this Mac yet"><button class="b" id="cc">Choose…</button></div>
+  <p>Shown next to your ratings and comments.</p>
+  <p id="serr" class="err" role="alert"></p>
   <h2>Version</h2><p id="vtext"></p><button class="b" id="chk">Check for updates</button>
+  <details id="own"><summary>Owner settings</summary>
+    <p>Only for the person who shares the photos. Everyone else can leave these alone.</p>
+    <h2>Photo folders</h2><div id="fl"></div><div id="adds"></div>
+    <h2>Ratings and comments folder</h2><p id="auto">Using Photo Comments in iCloud Drive.</p>
+    <div class="f" id="cfr"><label for="cf">Shared folder</label><input id="cf" spellcheck="false" placeholder="Not found on this Mac yet"><button class="b" id="cc">Choose…</button></div>
+  </details>
   <div class="end"><button id="scan">Cancel</button><button class="go" id="ssave">Save</button></div>
 </dialog>
 <section id="view" role="dialog" aria-modal="true" aria-label="Photo" hidden>
@@ -302,9 +310,9 @@ function play(){if(timer)stop();else{$('play').textContent='Stop slideshow';agai
 let hush=0
 function toast(t){clearTimeout(hush);$('toast').textContent=t;$('toast').hidden=false;hush=setTimeout(()=>$('toast').hidden=true,4500)}
 function ready(){
-  if(talk.on&&talk.me)return true
+  if(talk.on)return true
   if(isFull())full()
-  settings(talk.on?'Type your name to rate and comment.':'To rate and comment, choose the shared Photo Comments folder.');return false
+  settings('To rate and comment, accept the invitation to the Photo Comments folder first. Then open Photo Browser again.');return false
 }
 function stars(){
   const i=list[cur],n=talk.me?myRate(i):0
@@ -420,7 +428,10 @@ function setRows(){
       if(!conf.picker)return add({name:'',path:''})
       const r=await post('/choose');if(r.path)add({name:r.path.split('/').pop(),path:r.path})}}))
 }
-async function settings(why){conf=await fetch('/settings').then(r=>r.json());$('serr').textContent=typeof why==='string'?why:'';$('me').value=conf.me||conf.guess;$('cf').value=conf.comments;$('cc').hidden=!conf.picker;$('vtext').textContent=`You have version ${conf.version}. New versions install by themselves when you start Photo Browser.`;setRows();if(!$('set').open)$('set').showModal()}
+async function settings(why){conf=await fetch('/settings').then(r=>r.json());$('serr').textContent=typeof why==='string'?why:'';$('me').value=conf.me||conf.guess;$('cf').value=conf.comments;$('cc').hidden=!conf.picker;$('vtext').textContent=`You have version ${conf.version}. New versions install by themselves when you start Photo Browser.`;$('auto').hidden=!conf.auto;$('cfr').hidden=conf.auto
+  $('own').open=!conf.folders.length;$('hint').hidden=!!conf.folders.length
+  $('hint').textContent="No shared photos found yet. Accept the invitation to the Flickr folder first, then close Photo Browser and open it again. Or choose any photo folder below."
+  setRows();if(!$('set').open)$('set').showModal()}
 $('setb').onclick=()=>settings();$('cc').onclick=async()=>{const r=await post('/choose');if(r.path)$('cf').value=r.path};$('scan').onclick=()=>$('set').close()
 $('ssave').onclick=async()=>{$('ssave').disabled=true;try{const r=await post('/settings',{folders:conf.folders,me:$('me').value,comments:$('cf').value});if(r.error)$('serr').textContent=r.error;else{$('set').close();if($('view').hidden)await start();else{talk.rev=-1;await getTalk()}}}catch{$('serr').textContent='Photo Browser has stopped. Open it again, then save.'}$('ssave').disabled=false}
 $('chk').onclick=async()=>{$('vtext').textContent='Checking…';const r=await post('/check').catch(()=>({error:'Photo Browser has stopped. Open it again.'}));$('vtext').textContent=r.error||(r.newer?`Version ${r.version} is ready. Close Photo Browser and open it again to get it. ${r.notes}`:`You have the latest version, ${conf.version}.`)}

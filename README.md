@@ -10,7 +10,7 @@ Open **Terminal** (press Cmd+Space, type Terminal, press Return), paste this lin
 curl -fsSL https://raw.githubusercontent.com/yinlitao/photo-browser/main/install.sh | bash
 ```
 
-Then double-click **Photo Browser** on your Desktop. The first time, choose your photo folder and click **Save**. If your Mac asks to allow access to the folder, click **Allow**.
+Then double-click **Photo Browser** on your Desktop. It finds the shared `Flickr` and `Photo Comments` folders in your iCloud Drive by itself, so accept those invitations first. To use a different folder, open **Settings**, then **Owner settings**. If your Mac asks to allow access to the folder, click **Allow**.
 
 ## Updates
 
@@ -20,11 +20,11 @@ The current version is in [version.json](version.json).
 
 ## Sharing a folder
 
-If you own a folder that you share through iCloud, tick **I share this folder** in **Settings**. The app keeps small pictures in a hidden folder inside it, so the people you share with can look through everything without downloading the full photos. A full photo downloads only when it is opened.
+If you own a folder that you share through iCloud, tick **I share this folder** in **Settings**, under **Owner settings**. The app keeps small pictures in a hidden folder inside it, so the people you share with can look through everything without downloading the full photos. A full photo downloads only when it is opened.
 
 ## Ratings and comments
 
-The owner makes one folder in iCloud Drive called `Photo Comments` and shares it with **Can make changes**. Everyone accepts the invitation, then types their name in **Settings**. Ratings are 1 to 5 stars; 0 means not rated. Each person's ratings and comments are kept in their own small file in that folder. The photos are never changed.
+The owner makes one folder in iCloud Drive called `Photo Comments` and shares it with **Can make changes**. Everyone accepts the invitation. Names come from each Mac and can be changed in **Settings**. Ratings are 1 to 5 stars; 0 means not rated. Each person's ratings and comments are kept in their own small file in that folder. The photos are never changed.
 
 ## Remove
 

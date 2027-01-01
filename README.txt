@@ -12,21 +12,22 @@ Keys
   Click          zoom in; click again to zoom out; drag to move around
   Esc            back to the small pictures
 
-Folders: click Settings at the bottom left to add, rename or remove a folder.
+Setup: none. Accept the shared folders in iCloud first, and the app finds them by
+itself. To use other folders, open Settings, then Owner settings.
 Restart Photo Browser after you add new photos to a folder.
 
 Updates: new versions install by themselves when you start Photo Browser.
 Your version number is at the bottom left.
 
 Ratings and comments: the owner makes one iCloud Drive folder called "Photo
-Comments" and shares it with "Can make changes". Everyone accepts it, then types
-their name in Settings. Each person has their own file there.
+Comments" and shares it with "Can make changes". Everyone accepts it. Your
+name comes from your Mac; change it in Settings. Each person has their own file there.
 
 The rating filter can use everyone's average, only your ratings, or the highest
 rating from any person. The number on the small pictures follows that choice.
 
 Sharing: if you share a folder with family through iCloud, tick "I share this
-folder" in Settings. Only the owner does this. The app then keeps small pictures
+folder" in Settings, under Owner settings. Only the owner does this. The app then keeps small pictures
 in a hidden folder (.photo-browser) inside it, so others can look through the
 folder quickly. A full photo downloads only when someone opens it.
 
